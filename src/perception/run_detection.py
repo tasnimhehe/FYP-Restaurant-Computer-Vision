@@ -1,56 +1,129 @@
+# src/perception/run_detection.py
+
 import cv2
 from ultralytics import YOLO
 import sys
+import os
+import base64
+import json
+import asyncio
+import time # ## SUPERVISOR REQ: Import time for tracking duration
 
-# --- CONFIGURATION ---
+# Correctly add the project root to the Python path
+sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
+from src.database import handler as db_handler
 
-# 1. Path to YOUR custom-trained model weights.
-# This should be the 'best.pt' file you downloaded from Google Colab.
+# --- MODEL LOADING ---
 MODEL_PATH = 'src/perception/best.pt'
-
-# 2. Path to the video you want to test the model on.
-# Change this to the name of one of the video files in your 'dev_dataset' folder.
-VIDEO_PATH = 'dev_dataset/Surya-Restaurant-cctv.mp4' 
-
-# --- SCRIPT START ---
-
 try:
-    # Load the custom-trained YOLOv8 model from the specified path.
     model = YOLO(MODEL_PATH)
-    print("Model loaded successfully.")
+    print("Perception model loaded successfully.")
 except Exception as e:
-    print(f"Error loading model: {e}")
-    sys.exit() # Exit the script if the model can't be loaded.
+    model = None
+    print(f"CRITICAL ERROR: Could not load model. {e}")
 
-# Use OpenCV to open the video file.
-cap = cv2.VideoCapture(VIDEO_PATH)
-if not cap.isOpened():
-    print(f"Error: Could not open video file at {VIDEO_PATH}")
-    sys.exit() # Exit the script if the video can't be opened.
+# --- CORE FUNCTION ---
+async def run_tracking_on_video(video_path: str, detection_mode: str, manager):
+    if model is None:
+        await manager.broadcast(json.dumps({"error": "Model not loaded."}))
+        return
 
-print("Starting video processing... Press 'q' to quit.")
-while cap.isOpened():
-    # Read one frame from the video.
-    ret, frame = cap.read()
-    if not ret:
-        print("End of video.")
-        break
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        await manager.broadcast(json.dumps({"error": f"Could not open video: {video_path}"}))
+        return
+
+    # --- Class Definitions ---
+    classes_to_detect = []
+    class_map = model.names
+    people_classes_ids = [k for k, v in class_map.items() if 'male' in v or 'female' in v or 'customer' in v]
+    table_classes_ids = [k for k, v in class_map.items() if 'table' in v]
+    
+    if detection_mode == 'people_actions':
+        classes_to_detect = people_classes_ids
+    elif detection_mode == 'tables':
+        classes_to_detect = table_classes_ids
+    
+    ## SUPERVISOR REQ: Dictionary to track object states for behavior analysis
+    tracked_objects = {}
+    LOITERING_TIME_THRESHOLD = 10  # seconds
+    
+    frame_count = 0
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret:
+            break
+
+        frame_count += 1
+        if frame_count % 3 != 0:
+            continue
+
+        results = model.track(frame, persist=True, classes=classes_to_detect)
+        annotated_frame = results[0].plot()
+
+        kpis = {"occupied_tables": 0, "unoccupied_tables": 0, "dirty_tables": 0, "clean_tables": 0}
         
-    # Run your custom model on the current frame. The model will find objects.
-    results = model(frame)
-    
-    # The 'plot()' method is a handy function that automatically draws
-    # the bounding boxes and labels on the frame for you.
-    annotated_frame = results[0].plot()
-    
-    # Display the frame with the detections in a window named "Custom YOLOv8 Detection".
-    cv2.imshow("Custom YOLOv8 Detection", annotated_frame)
-    
-    # Wait for 1 millisecond. If the user presses the 'q' key on the keyboard, break the loop.
-    if cv2.waitKey(1) & 0xFF == ord('q'):
-        break
+        current_time = time.time()
         
-# Clean up: release the video file and close all OpenCV windows.
-cap.release()
-cv2.destroyAllWindows()
-print("Script finished.")
+        if results[0].boxes.id is not None:
+            track_ids = results[0].boxes.id.int().cpu().tolist()
+            class_ids = results[0].boxes.cls.int().cpu().tolist()
+            boxes = results[0].boxes.xyxy.cpu().tolist()
+
+            for track_id, cls_id, box in zip(track_ids, class_ids, boxes):
+                class_name = class_map[cls_id]
+                customer_id = f"C{track_id}"
+
+                # Update KPIs
+                if 'table' in class_name and class_name in kpis:
+                    kpis[class_name] += 1
+                
+                # ## SUPERVISOR REQ: Logic for Loitering Detection
+                if cls_id in people_classes_ids:
+                    # Get center point of the person's bounding box
+                    x1, y1, x2, y2 = box
+                    center_x = int((x1 + x2) / 2)
+                    
+                    if track_id not in tracked_objects:
+                        # First time seeing this person
+                        db_handler.add_customer_if_not_exists(customer_id)
+                        tracked_objects[track_id] = {
+                            "start_time": current_time,
+                            "last_seen": current_time,
+                            "is_loitering": False
+                        }
+                    else:
+                        # Update last seen time
+                        tracked_objects[track_id]["last_seen"] = current_time
+
+                    # Check for loitering
+                    duration = tracked_objects[track_id]["last_seen"] - tracked_objects[track_id]["start_time"]
+                    if duration > LOITERING_TIME_THRESHOLD and not tracked_objects[track_id]["is_loitering"]:
+                        print(f"Suspicious Activity Detected: {customer_id} is loitering.")
+                        
+                        # Save to database
+                        db_handler.log_behavior(customer_id, "loitering")
+                        
+                        # Set flag to avoid repeated logging
+                        tracked_objects[track_id]["is_loitering"] = True
+                        
+                    # If loitering, draw a warning on the frame
+                    if tracked_objects[track_id]["is_loitering"]:
+                        cv2.putText(annotated_frame, "LOITERING", (int(x1), int(y1) - 10), 
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
+
+
+        # --- Prepare Data for Frontend ---
+        _, buffer = cv2.imencode('.jpg', annotated_frame)
+        jpg_as_text = base64.b64encode(buffer).decode('utf-8')
+        data_to_send = {"image": f"data:image/jpeg;base64,{jpg_as_text}", "kpis": kpis}
+
+        await manager.broadcast(json.dumps(data_to_send))
+
+    cap.release()
+    print(f"Finished processing video: {video_path}")
+    if os.path.exists(video_path):
+        os.remove(video_path)
+        print(f"Removed temporary video file: {video_path}")
+
+    await manager.broadcast(json.dumps({"status": "finished"}))

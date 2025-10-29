@@ -16,7 +16,7 @@ body {
 
 /* Sidebar Styling */
 .sidebar {
-  width: 250px;
+  width: 300px;
   background-color: #ffffff;
   padding: 20px;
   box-shadow: 2px 0 5px rgba(0,0,0,0.1);
@@ -103,4 +103,24 @@ body {
 .video-display .placeholder {
   color: #86868b;
   font-size: 18px;
+}
+
+.sidebar hr {
+  border: none;
+  border-top: 1px solid #e5e5e7;
+  margin: 15px 0;
+}
+
+.sidebar p {
+  margin-bottom: 5px;
+  color: #86868b;
+  font-size: 14px;
+}
+
+.status-bar {
+  margin-top: 10px;
+  padding: 5px;
+  text-align: center;
+  color: #86868b;
+  font-size: 14px;
 }
