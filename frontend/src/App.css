@@ -1,33 +1,47 @@
-/* General body styling for a clean look */
+/* src/App.css */
+
+/* --- Base Styles --- */
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   background-color: #f0f2f5;
+  color: #333;
+  overflow: hidden;
 }
 
-.main-container {
+.App {
   display: flex;
   height: 100vh;
+  width: 100vw;
 }
 
-/* Sidebar Styling */
+hr {
+  border: none;
+  border-top: 1px solid #e5e5e7;
+  margin: 15px 0;
+}
+
+/* --- Sidebar --- */
 .sidebar {
   width: 300px;
+  flex-shrink: 0;
   background-color: #ffffff;
   padding: 20px;
   box-shadow: 2px 0 5px rgba(0,0,0,0.1);
   display: flex;
   flex-direction: column;
   gap: 15px;
+  overflow-y: auto;
 }
-.sidebar h2 {
-  margin-top: 0;
-  color: #333;
+
+.sidebar h2, .sidebar h3 {
+  margin: 0;
+  color: #1d1d1f;
+  border-bottom: 1px solid #e5e5e7;
+  padding-bottom: 10px;
 }
+
 .sidebar button {
   padding: 10px 15px;
   border: none;
@@ -36,43 +50,67 @@ body {
   border-radius: 8px;
   cursor: pointer;
   font-size: 16px;
-  transition: background-color 0.2s; /* Smooth transition */
+  transition: background-color 0.2s;
+  width: 100%;
 }
-.sidebar button:hover {
+
+.sidebar button:hover:not(:disabled) {
   background-color: #0056b3;
 }
-.sidebar button:disabled { /* Style for disabled buttons */
+
+.sidebar button:disabled {
   background-color: #c7c7cc;
   cursor: not-allowed;
 }
 
+.sidebar input[type="file"], .sidebar input[type="text"] {
+  width: 100%;
+  padding: 8px;
+  box-sizing: border-box;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
 
-/* Main Content Styling */
+.table-drawer {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.frame-scrubber p {
+  margin: 0 0 5px 0;
+  font-size: 14px;
+  color: #86868b;
+}
+
+.frame-scrubber input[type="range"] {
+  width: 100%;
+}
+
+/* --- Main Content --- */
 .content {
   flex-grow: 1;
   padding: 20px;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
-/* --- MODIFIED HEADER STYLE --- */
-.app-header {
-  width: 100%;
-  text-align: center; /* This centers the text inside the header */
-}
 .app-header h1 {
+  text-align: center;
   margin: 0 0 20px 0;
   font-size: 28px;
-  color: #1d1d1f;
+  flex-shrink: 0;
 }
 
-/* KPI Card Styling */
 .kpi-container {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 20px;
   margin-bottom: 20px;
+  flex-shrink: 0;
 }
+
 .kpi-card {
   background-color: #ffffff;
   padding: 20px;
@@ -80,47 +118,53 @@ body {
   box-shadow: 0 2px 4px rgba(0,0,0,0.05);
   text-align: center;
 }
-.kpi-card h3 {
-  margin: 0;
-  font-size: 36px;
-  color: #1d1d1f;
-}
-.kpi-card p {
-  margin: 5px 0 0 0;
-  color: #86868b;
-}
+.kpi-card h3 { margin: 0; font-size: 36px; }
+.kpi-card p { margin: 5px 0 0 0; color: #86868b; }
 
-/* Video Display Styling */
-.video-display {
+
+/* --- FIX for Video Display Layout --- */
+.video-display-container {
   flex-grow: 1;
-  background-color: #000000;
-  border-radius: 12px;
+  min-height: 0; /* Critical for flexbox to allow shrinking */
   display: flex;
   justify-content: center;
   align-items: center;
-  overflow: hidden; /* Ensures video stays within rounded corners */
 }
-.video-display .placeholder {
+
+.video-display {
+  position: relative;
+  /* FIX: No background color, let the image define the space */
+  border-radius: 12px;
+  /* This will make the container shrink to the image size */
+  line-height: 0; 
+}
+
+.video-display img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+.roi-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+  cursor: crosshair;
+}
+
+.placeholder {
+  display: flex;
+  justify-content: center;
+  align-items: center;
   color: #86868b;
   font-size: 18px;
-}
-
-.sidebar hr {
-  border: none;
-  border-top: 1px solid #e5e5e7;
-  margin: 15px 0;
-}
-
-.sidebar p {
-  margin-bottom: 5px;
-  color: #86868b;
-  font-size: 14px;
-}
-
-.status-bar {
-  margin-top: 10px;
-  padding: 5px;
-  text-align: center;
-  color: #86868b;
-  font-size: 14px;
+  background-color: #000;
+  border-radius: 12px;
+  width: 100%;
+  height: 100%;
+  min-height: 480px; /* Give the placeholder a default size */
 }

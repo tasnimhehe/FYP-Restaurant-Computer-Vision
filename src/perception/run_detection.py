@@ -2,17 +2,19 @@
 
 import cv2
 from ultralytics import YOLO
+from ultralytics.utils.plotting import Annotator
 import sys
 import os
 import base64
 import json
 import asyncio
-import time 
+import numpy as np
+from shapely.geometry import Point, Polygon
 
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.database import handler as db_handler
 
-# --- MODEL LOADING ---
+# --- CONFIGURATION & MODEL LOADING ---
 MODEL_PATH = 'src/perception/best.pt'
 try:
     model = YOLO(MODEL_PATH)
@@ -21,102 +23,105 @@ except Exception as e:
     model = None
     print(f"CRITICAL ERROR: Could not load model. {e}")
 
-# --- CORE FUNCTION ---
+# --- CORE PROCESSING FUNCTION ---
 async def run_tracking_on_video(video_path: str, detection_mode: str, manager):
-    if model is None:
-        await manager.broadcast(json.dumps({"error": "Model not loaded."}))
-        return
-
+    if model is None: await manager.broadcast(json.dumps({"error": "Model not loaded."})); return
+    
     cap = cv2.VideoCapture(video_path)
-    if not cap.isOpened():
-        await manager.broadcast(json.dumps({"error": f"Could not open video: {video_path}"}))
-        return
+    if not cap.isOpened(): await manager.broadcast(json.dumps({"error": f"Could not open video: {video_path}"})); return
 
-    # --- Class Definitions ---
-    classes_to_detect = []
-    class_map = model.names
-    people_classes_ids = [k for k, v in class_map.items() if 'male' in v or 'female' in v or 'customer' in v]
-    table_classes_ids = [k for k, v in class_map.items() if 'table' in v]
+    all_rois_from_db = db_handler.get_rois()
     
+    rois_to_use = []
     if detection_mode == 'people_actions':
-        classes_to_detect = people_classes_ids
+        rois_to_use = [roi for roi in all_rois_from_db if 'queue' in roi['name'].lower()]
     elif detection_mode == 'tables':
-        classes_to_detect = table_classes_ids
-        
-    ## KPI FIX: Create a mapping from singular model class names to plural KPI keys.
-    # IMPORTANT: Adjust the keys ('occupied_table', etc.) to EXACTLY match your Roboflow class names!
-    kpi_map = {
-        'occupied_table': 'occupied_tables',
-        'unoccupied_table': 'unoccupied_tables',
-        'dirty_table': 'dirty_tables',
-        'clean_table': 'clean_tables'
-    }
+        rois_to_use = [roi for roi in all_rois_from_db if 'table' in roi['name'].lower()]
 
-    tracked_objects = {}
-    LOITERING_TIME_THRESHOLD = 10  # seconds
-    
-    frame_count = 0
+    frame_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    frame_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+    polygons = {}
+    for roi in rois_to_use:
+        px, py, pw, ph = roi['coords']['x'], roi['coords']['y'], roi['coords']['width'], roi['coords']['height']
+        abs_x1, abs_y1 = int(px * frame_width), int(py * frame_height)
+        abs_x2, abs_y2 = int((px + pw) * frame_width), int((py + ph) * frame_height)
+        
+        # THIS IS THE FIX: Use abs_x2 and abs_y2, not x2 and y2
+        polygons[roi['name']] = {
+            'polygon': Polygon([(abs_x1, abs_y1), (abs_x2, abs_y1), (abs_x2, abs_y2), (abs_x1, abs_y2)]),
+            'coords': (abs_x1, abs_y1, abs_x2, abs_y2)
+        }
+
+    class_map = model.names
+
     while cap.isOpened():
         ret, frame = cap.read()
-        if not ret:
-            break
+        if not ret: break
 
-        frame_count += 1
-        if frame_count % 3 != 0:
-            continue
+        annotated_frame = frame.copy()
+        kpis = {"queue_count": 0, "occupied_tables": 0, "dirty_tables": 0, "clean_tables": 0}
 
-        results = model.track(frame, persist=True, classes=classes_to_detect)
-        annotated_frame = results[0].plot()
-
-        # Initialize the KPI dictionary for this frame
-        kpis = {"occupied_tables": 0, "unoccupied_tables": 0, "dirty_tables": 0, "clean_tables": 0}
+        for name, data in polygons.items():
+            pts = np.array(data['polygon'].exterior.coords, np.int32).reshape((-1, 1, 2))
+            color = (255, 215, 0) if 'queue' in name.lower() else (0, 255, 255)
+            cv2.polylines(annotated_frame, [pts], isClosed=True, color=color, thickness=2)
+            # Adjust text position for better visibility
+            cv2.putText(annotated_frame, name, (pts[0][0][0] + 5, pts[0][0][1] + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
         
-        current_time = time.time()
-        
-        if results[0].boxes.id is not None:
-            track_ids = results[0].boxes.id.int().cpu().tolist()
-            class_ids = results[0].boxes.cls.int().cpu().tolist()
-            boxes = results[0].boxes.xyxy.cpu().tolist()
-
-            for track_id, cls_id, box in zip(track_ids, class_ids, boxes):
-                class_name = class_map[cls_id] # This will be singular, e.g., 'occupied_table'
-                customer_id = f"C{track_id}"
-
-                ## KPI FIX: Use the kpi_map to find the correct counter to increment.
-                if detection_mode == 'tables' and class_name in kpi_map:
-                    kpi_key_to_update = kpi_map[class_name] # e.g., get 'occupied_tables'
-                    kpis[kpi_key_to_update] += 1           # Increment the correct counter
+        if detection_mode == 'tables':
+            table_classes_ids = [k for k, v in class_map.items() if v in ['occupied', 'unoccupied_clean', 'unoccupied_dirty']]
+            
+            for name, data in polygons.items():
+                x1, y1, x2, y2 = data['coords']
+                table_crop = frame[y1:y2, x1:x2]
                 
-                # Loitering logic remains the same
-                if detection_mode == 'people_actions' and cls_id in people_classes_ids:
-                    x1, y1, x2, y2 = box
-                    if track_id not in tracked_objects:
-                        db_handler.add_customer_if_not_exists(customer_id)
-                        tracked_objects[track_id] = {"start_time": current_time, "last_seen": current_time, "is_loitering": False}
-                    else:
-                        tracked_objects[track_id]["last_seen"] = current_time
+                if table_crop.size == 0: continue
 
-                    duration = tracked_objects[track_id]["last_seen"] - tracked_objects[track_id]["start_time"]
-                    if duration > LOITERING_TIME_THRESHOLD and not tracked_objects[track_id]["is_loitering"]:
-                        print(f"Suspicious Activity Detected: {customer_id} is loitering.")
-                        db_handler.log_behavior(customer_id, "loitering")
-                        tracked_objects[track_id]["is_loitering"] = True
-                        
-                    if tracked_objects[track_id]["is_loitering"]:
-                        cv2.putText(annotated_frame, "LOITERING", (int(x1), int(y1) - 10), 
-                                    cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
+                results = model.predict(table_crop, classes=table_classes_ids, verbose=False)
+                
+                status_text = "Status: Undetermined"
+                if len(results[0].boxes) > 0:
+                    top_prediction_cls = results[0].boxes.cls[0].item()
+                    status = class_map[top_prediction_cls]
+                    status_text = f"Status: {status}"
 
+                    if status == 'occupied': kpis['occupied_tables'] += 1
+                    elif status == 'unoccupied_dirty': kpis['dirty_tables'] += 1
+                    elif status == 'unoccupied_clean': kpis['clean_tables'] += 1
+                
+                cv2.putText(annotated_frame, status_text, (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
 
-        # Prepare and broadcast data
+        elif detection_mode == 'people_actions':
+            people_classes_ids = [k for k, v in class_map.items() if v in ['customer', 'baby']]
+            results = model.track(frame, persist=True, classes=people_classes_ids, verbose=False)
+
+            annotator = Annotator(annotated_frame, line_width=2)
+            if results[0].boxes.id is not None:
+                boxes = results[0].boxes.xyxy.cpu()
+                track_ids = results[0].boxes.id.int().cpu().tolist()
+                clss = results[0].boxes.cls.int().cpu().tolist()
+                
+                for box, track_id, cls in zip(boxes, track_ids, clss):
+                    label = f"id:{track_id} {class_map[cls]}"
+                    annotator.box_label(box, label, color=(255, 0, 255))
+                    
+                    person_point = Point(int((box[0] + box[2]) / 2), int(box[3]))
+                    if 'Queue Zone' in polygons and polygons['Queue Zone']['polygon'].contains(person_point):
+                        kpis['queue_count'] += 1
+            
+            annotated_frame = annotator.result()
+
         _, buffer = cv2.imencode('.jpg', annotated_frame)
         jpg_as_text = base64.b64encode(buffer).decode('utf-8')
         data_to_send = {"image": f"data:image/jpeg;base64,{jpg_as_text}", "kpis": kpis}
-
-        await manager.broadcast(json.dumps(data_to_send))
+        
+        try:
+            await manager.broadcast(json.dumps(data_to_send))
+        except Exception: pass
 
     cap.release()
-    print(f"Finished processing video: {video_path}")
-    if os.path.exists(video_path):
-        os.remove(video_path)
-
-    await manager.broadcast(json.dumps({"status": "finished"}))
+    if os.path.exists(video_path): os.remove(video_path)
+    try:
+        await manager.broadcast(json.dumps({"status": "finished"}))
+    except Exception: pass
