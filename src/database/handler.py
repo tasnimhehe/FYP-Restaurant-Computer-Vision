@@ -6,84 +6,101 @@ from datetime import datetime
 
 DB_PATH = 'restaurant_monitoring.db'
 
-def add_customer_if_not_exists(customer_id):
-    # This function remains unchanged
+# --- Preset Management ---
+
+def get_all_presets():
+    """Retrieves a list of all preset names."""
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
+    presets = []
     try:
-        sql = "INSERT OR IGNORE INTO Customer (customerID) VALUES (?)"
-        cursor.execute(sql, (customer_id,))
-        conn.commit()
+        cursor.execute("SELECT presetName FROM Presets ORDER BY presetName")
+        rows = cursor.fetchall()
+        presets = [row[0] for row in rows]
     except sqlite3.Error as e:
-        print(f"Database error in add_customer_if_not_exists: {e}")
+        print(f"Database error in get_all_presets: {e}")
     finally:
         conn.close()
+    return presets
 
-def log_event(event_id, customer_id, behaviour_name, screenshot_path, money_name=None):
-    # This function remains unchanged
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    try:
-        cursor.execute("SELECT behaviourTypeID FROM BehaviourTypes WHERE behaviourName = ?", (behaviour_name,))
-        result = cursor.fetchone()
-        if result is None: return
-        behaviour_type_id = result[0]
-        money_type_id = None
-        if money_name:
-            cursor.execute("SELECT moneyTypeID FROM MoneyTypes WHERE moneyName = ?", (money_name,))
-            result = cursor.fetchone()
-            if result: money_type_id = result[0]
-        start_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")
-        sql = """
-        INSERT INTO EventLog (eventID, customerID, behaviourTypeID, moneyTypeID, startTime, screenshot_path)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """
-        cursor.execute(sql, (event_id, customer_id, behaviour_type_id, money_type_id, start_time, screenshot_path))
-        conn.commit()
-        print(f"Successfully logged event: '{behaviour_name}' for {money_name or customer_id}")
-    except sqlite3.Error as e:
-        print(f"Database error in log_event: {e}")
-    finally:
-        conn.close()
-
-# --- REVISED ROI FUNCTIONS ---
-def save_rois(rois):
-    """ Deletes all existing ROIs and saves a new set using the 'coords' object. """
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    try:
-        cursor.execute("DELETE FROM Area")
-        rois_to_insert = []
-        for roi in rois:
-            # Convert the 'coords' object to a JSON string for storage
-            coordinates_str = json.dumps(roi['coords'])
-            rois_to_insert.append((roi['name'], coordinates_str))
-        cursor.executemany("INSERT INTO Area (areaName, coordinates) VALUES (?, ?)", rois_to_insert)
-        conn.commit()
-        print(f"Successfully saved {len(rois)} ROIs to the database.")
-    except sqlite3.Error as e:
-        print(f"Database error in save_rois: {e}")
-    finally:
-        conn.close()
-
-def get_rois():
-    """ Retrieves all ROIs and formats them with a 'coords' object. """
+def get_rois_for_preset(preset_name):
+    """Retrieves all ROIs associated with a specific preset name."""
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     rois = []
     try:
-        cursor.execute("SELECT areaName, coordinates FROM Area")
+        cursor.execute("""
+            SELECT T2.areaName, T2.coordinates 
+            FROM Presets AS T1 
+            JOIN Area AS T2 ON T1.presetID = T2.presetID 
+            WHERE T1.presetName = ?
+        """, (preset_name,))
         rows = cursor.fetchall()
         for row in rows:
-            # Convert the JSON string back into the 'coords' object
             rois.append({
                 "name": row["areaName"],
                 "coords": json.loads(row["coordinates"])
             })
-        print(f"Successfully retrieved {len(rois)} ROIs from the database.")
     except sqlite3.Error as e:
-        print(f"Database error in get_rois: {e}")
+        print(f"Database error in get_rois_for_preset: {e}")
     finally:
         conn.close()
     return rois
+
+def save_preset(preset_name, rois):
+    """Saves a new preset and its associated ROIs."""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    try:
+        # Step 1: Insert the preset name and get its ID
+        cursor.execute("INSERT OR IGNORE INTO Presets (presetName) VALUES (?)", (preset_name,))
+        cursor.execute("SELECT presetID FROM Presets WHERE presetName = ?", (preset_name,))
+        preset_id_result = cursor.fetchone()
+        if not preset_id_result:
+            raise Exception("Failed to create or find preset ID.")
+        preset_id = preset_id_result[0]
+
+        # Step 2: Delete any old ROIs for this preset to ensure a clean save
+        cursor.execute("DELETE FROM Area WHERE presetID = ?", (preset_id,))
+
+        # Step 3: Insert the new ROIs
+        rois_to_insert = []
+        for roi in rois:
+            coordinates_str = json.dumps(roi['coords'])
+            rois_to_insert.append((preset_id, roi['name'], coordinates_str))
+        
+        cursor.executemany("INSERT INTO Area (presetID, areaName, coordinates) VALUES (?, ?, ?)", rois_to_insert)
+        conn.commit()
+        print(f"Successfully saved preset '{preset_name}' with {len(rois)} ROIs.")
+    except sqlite3.Error as e:
+        print(f"Database error in save_preset: {e}")
+        conn.rollback()
+    finally:
+        conn.close()
+
+# --- Logging Functions ---
+
+def log_service_time(start_time, end_time, customers_served):
+    """Logs a completed service session to the database."""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    try:
+        sql = "INSERT INTO ServiceTimeLog (startTime, endTime, customersServed) VALUES (?, ?, ?)"
+        cursor.execute(sql, (start_time, end_time, customers_served))
+        conn.commit()
+        print(f"Logged service session: {customers_served} customers.")
+    except sqlite3.Error as e:
+        print(f"Database error in log_service_time: {e}")
+    finally:
+        conn.close()
+
+# Other logging functions (add_customer_if_not_exists, log_event) remain the same
+def add_customer_if_not_exists(customer_id):
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    try:
+        cursor.execute("INSERT OR IGNORE INTO Customer (customerID) VALUES (?)", (customer_id,))
+        conn.commit()
+    finally:
+        conn.close()

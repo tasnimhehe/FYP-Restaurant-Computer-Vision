@@ -7,7 +7,7 @@ body {
     'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   background-color: #f0f2f5;
   color: #333;
-  overflow: hidden;
+  overflow: hidden; /* Prevent global scrollbars on the page */
 }
 
 .App {
@@ -25,14 +25,14 @@ hr {
 /* --- Sidebar --- */
 .sidebar {
   width: 300px;
-  flex-shrink: 0;
+  flex-shrink: 0; /* Prevent sidebar from shrinking */
   background-color: #ffffff;
   padding: 20px;
   box-shadow: 2px 0 5px rgba(0,0,0,0.1);
   display: flex;
   flex-direction: column;
   gap: 15px;
-  overflow-y: auto;
+  overflow-y: auto; /* Allow sidebar to scroll if its content gets too long */
 }
 
 .sidebar h2, .sidebar h3 {
@@ -63,7 +63,7 @@ hr {
   cursor: not-allowed;
 }
 
-.sidebar input[type="file"], .sidebar input[type="text"] {
+.sidebar input[type="file"], .sidebar input[type="text"], .sidebar select {
   width: 100%;
   padding: 8px;
   box-sizing: border-box;
@@ -87,20 +87,20 @@ hr {
   width: 100%;
 }
 
-/* --- Main Content --- */
+/* --- Main Content Area --- */
 .content {
   flex-grow: 1;
   padding: 20px;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: hidden; /* Prevent this section from creating scrollbars */
 }
 
 .app-header h1 {
   text-align: center;
   margin: 0 0 20px 0;
   font-size: 28px;
-  flex-shrink: 0;
+  flex-shrink: 0; /* Prevent header from being squished */
 }
 
 .kpi-container {
@@ -121,28 +121,27 @@ hr {
 .kpi-card h3 { margin: 0; font-size: 36px; }
 .kpi-card p { margin: 5px 0 0 0; color: #86868b; }
 
-
-/* --- FIX for Video Display Layout --- */
+/* --- Video Display Section --- */
 .video-display-container {
-  flex-grow: 1;
-  min-height: 0; /* Critical for flexbox to allow shrinking */
+  flex-grow: 1; /* Allow this container to fill the remaining vertical space */
+  min-height: 0; /* Critical for flexbox to allow its children to shrink properly */
   display: flex;
   justify-content: center;
   align-items: center;
 }
 
 .video-display {
-  position: relative;
-  /* FIX: No background color, let the image define the space */
+  position: relative; /* This is the anchor for the drawing canvas */
   border-radius: 12px;
-  /* This will make the container shrink to the image size */
-  line-height: 0; 
+  line-height: 0; /* Removes extra space below the image */
+  max-width: 100%;
+  max-height: 100%;
 }
 
 .video-display img {
   max-width: 100%;
   max-height: 100%;
-  object-fit: contain;
+  object-fit: contain; /* Ensures the whole image is visible without stretching */
   border-radius: 12px;
 }
 
@@ -166,5 +165,58 @@ hr {
   border-radius: 12px;
   width: 100%;
   height: 100%;
-  min-height: 480px; /* Give the placeholder a default size */
+  min-height: 480px; /* Provides a default size before a video is loaded */
+}
+
+/* --- Alerts Section --- */
+.alerts-container {
+  margin-top: 15px;
+  padding: 15px;
+  background-color: #fffbe6;
+  border: 1px solid #ffe58f;
+  border-radius: 8px;
+  max-height: 150px;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.alerts-container h3 {
+  margin-top: 0;
+  margin-bottom: 10px;
+  color: #d46b08;
+  border-bottom: 1px solid #ffe58f;
+  padding-bottom: 5px;
+}
+
+.alert-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px;
+  background-color: #fff1b8;
+  border-radius: 4px;
+  margin-bottom: 5px;
+}
+
+.alert-item p {
+  margin: 0;
+  color: #d48806;
+  font-weight: 500;
+}
+
+.dismiss-btn {
+  background: transparent !important; /* Override general button styles */
+  border: none !important;
+  color: #d46b08 !important;
+  font-size: 24px !important;
+  font-weight: bold;
+  cursor: pointer;
+  padding: 0 8px !important;
+  line-height: 1;
+  width: auto !important; /* Let the button be as wide as its content */
+}
+
+.dismiss-btn:hover {
+  color: #874d00 !important;
+  background: transparent !important;
 }
