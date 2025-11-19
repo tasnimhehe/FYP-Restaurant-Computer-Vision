@@ -3,36 +3,30 @@ import './App.css';
 
 const API_URL = "http://127.0.0.1:8000";
 
-// --- Main App Component ---
 function App() {
-  // --- State Hooks ---
   const [kpis, setKpis] = useState({ queue_count: 0, occupied_tables: 0, dirty_tables: 0, clean_tables: 0 });
-  const [alerts, setAlerts] = useState([]); // This will now be a persistent list
+  const [alerts, setAlerts] = useState([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [currentDetectionMode, setCurrentDetectionMode] = useState(null);
   const [systemMessage, setSystemMessage] = useState("Upload a video to begin.");
   const [selectedFile, setSelectedFile] = useState(null);
   const [liveFrame, setLiveFrame] = useState(null);
   const [previewFrame, setPreviewFrame] = useState(null);
-  
   const [rois, setRois] = useState([]);
   const [drawingMode, setDrawingMode] = useState(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [startPoint, setStartPoint] = useState(null);
   const [currentRect, setCurrentRect] = useState(null);
-  
   const [presets, setPresets] = useState([]);
   const [selectedPreset, setSelectedPreset] = useState("");
   const [newPresetName, setNewPresetName] = useState("");
 
-  // --- Refs ---
   const websocket = useRef(null);
   const canvasRef = useRef(null);
   const videoDisplayRef = useRef(null);
   const videoRef = useRef(null);
-  const audioRef = useRef(new Audio('/alert.mp3')); // Ref for the alert sound
+  const audioRef = useRef(new Audio('/alert.mp3'));
 
-  // --- Data Fetching ---
   const fetchPresets = () => {
     fetch(`${API_URL}/presets`)
       .then(res => res.json())
@@ -50,9 +44,7 @@ function App() {
 
   useEffect(() => { fetchPresets(); }, []);
 
-  // --- Drawing Effect ---
   useEffect(() => {
-    // This effect remains the same as the last correct version
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -62,29 +54,21 @@ function App() {
     canvas.width = rect.width;
     canvas.height = rect.height;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
     let roisToDisplay = rois;
-
     if (isAnalyzing && currentDetectionMode) {
-      if (currentDetectionMode === 'people_actions') {
-        roisToDisplay = rois.filter(r => r.name.toLowerCase().includes('queue') || r.name.toLowerCase().includes('staff'));
-      } else if (currentDetectionMode === 'tables') {
-        roisToDisplay = rois.filter(r => r.name.toLowerCase().includes('table'));
-      }
+      if (currentDetectionMode === 'people_actions') roisToDisplay = rois.filter(r => r.name.toLowerCase().includes('queue') || r.name.toLowerCase().includes('staff'));
+      else if (currentDetectionMode === 'tables') roisToDisplay = rois.filter(r => r.name.toLowerCase().includes('table'));
     }
-
     roisToDisplay.forEach(roi => {
       const { x, y, width, height } = roi.coords;
       const drawX = x * canvas.width;
       const drawY = y * canvas.height;
       const drawWidth = width * canvas.width;
       const drawHeight = height * canvas.height;
-      
       let color = '#FFFFFF';
       if (roi.name.toLowerCase().includes('queue')) color = '#FFD700';
       else if (roi.name.toLowerCase().includes('staff')) color = '#00FF00';
       else if (roi.name.toLowerCase().includes('table')) color = '#FF0000';
-      
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.strokeRect(drawX, drawY, drawWidth, drawHeight);
@@ -92,7 +76,6 @@ function App() {
       ctx.font = '14px Arial';
       ctx.fillText(roi.name, drawX + 5, drawY + 15);
     });
-
     if (isDrawing && currentRect) {
       ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 1;
@@ -100,7 +83,6 @@ function App() {
     }
   }, [rois, isDrawing, currentRect, previewFrame, liveFrame, isAnalyzing, currentDetectionMode]);
 
-  // --- Handlers ---
   const handleVideoUpload = (event) => {
     const file = event.target.files[0];
     if (!file) return;
@@ -114,9 +96,7 @@ function App() {
 
   const handleFrameScrub = (event) => {
     const time = event.target.value;
-    if (videoRef.current) {
-        videoRef.current.currentTime = time;
-    }
+    if (videoRef.current) videoRef.current.currentTime = time;
   };
 
   const captureFrame = () => {
@@ -138,15 +118,10 @@ function App() {
   };
 
   const handleSavePreset = async () => {
-    // This function logic remains the same
     if (!newPresetName) { alert("Please enter a name for the preset."); return; }
     try {
       const payload = { preset_name: newPresetName, rois: rois };
-      await fetch(`${API_URL}/presets`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+      await fetch(`${API_URL}/presets`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       alert(`Preset '${newPresetName}' saved.`);
       fetchPresets();
       setSelectedPreset(newPresetName);
@@ -159,7 +134,11 @@ function App() {
     alert(`Draw mode active for: ${name}. Click and drag on the image.`);
   };
 
-  // --- Drawing Handlers (Unchanged) ---
+  const getCanvasPos = (e) => {
+    const rect = canvasRef.current.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
   const handleMouseDown = (e) => {
     if (!drawingMode || isDrawing) return;
     setIsDrawing(true);
@@ -188,17 +167,11 @@ function App() {
     setDrawingMode(null);
     setCurrentRect(null);
   };
-  const getCanvasPos = (e) => {
-    const rect = canvasRef.current.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-  };
 
-  // --- NEW: Handler to dismiss a single alert ---
-  const dismissAlert = (index) => {
-    setAlerts(currentAlerts => currentAlerts.filter((_, i) => i !== index));
+  const dismissAlert = (alertId) => {
+    setAlerts(currentAlerts => currentAlerts.filter(alert => alert.id !== alertId));
   };
   
-  // --- MAJOR UPDATE: Start Analysis and WebSocket Logic ---
   const handleStartAnalysis = (detectionMode) => {
     if (!selectedFile) { alert("Please upload a video file first."); return; }
     if (!selectedPreset) { alert("Please select a saved ROI preset before starting analysis."); return; }
@@ -208,7 +181,7 @@ function App() {
     setSystemMessage("Connecting...");
     setLiveFrame(null);
     setPreviewFrame(null);
-    setAlerts([]); // Clear old alerts when starting a new analysis
+    setAlerts([]);
 
     const ws = new WebSocket("ws://127.0.0.1:8000/ws/video-stream");
     websocket.current = ws;
@@ -221,25 +194,20 @@ function App() {
         fetch(`${API_URL}/upload-and-process`, { method: "POST", body: formData });
     };
 
-    // This is the new, smarter message handler
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
 
-      // Standard updates
       if (data.image) setLiveFrame(data.image);
       if (data.kpis) setKpis(data.kpis);
 
-      // --- NEW: Event-based Alert Handling ---
       if (data.event === "NEW_ALERT") {
-        const newAlert = { text: data.payload, id: Date.now() }; // Add unique id
-        setAlerts(currentAlerts => [newAlert, ...currentAlerts]); // Add to the top of the list
-        
-        // Play sound
+        const newAlert = { text: data.payload, id: Date.now(), type: data.type };
+        setAlerts(currentAlerts => [newAlert, ...currentAlerts]);
         audioRef.current.play().catch(error => console.log("Audio play failed:", error));
       }
       
-      if (data.event === "CLEAR_ALERTS") {
-        setAlerts([]); // Clear all alerts
+      if (data.event === "CLEAR_QUEUE_ALERTS") {
+        setAlerts(currentAlerts => currentAlerts.filter(alert => alert.type !== 'QUEUE_WAIT'));
       }
 
       if (data.status === 'finished') {
@@ -254,26 +222,16 @@ function App() {
     ws.onerror = () => { setIsAnalyzing(false); setCurrentDetectionMode(null); };
   };
   
-  // --- JSX Rendering ---
   return (
     <div className="App">
       <video ref={videoRef} style={{ display: 'none' }} onLoadedMetadata={captureFrame} onSeeked={captureFrame} />
       <div className="sidebar">
-        {/* Sidebar content is the same, but the handlers are now updated */}
         <h2>Controls</h2>
         <input type="file" accept="video/mp4" onChange={handleVideoUpload} disabled={isAnalyzing} />
-        {selectedFile && !isAnalyzing && (
-            <div className="frame-scrubber">
-                <p>Select Preview Frame</p>
-                <input type="range" min="0" max="5" step="0.5" defaultValue="0" onChange={handleFrameScrub} />
-            </div>
-        )}
+        {selectedFile && !isAnalyzing && (<div className="frame-scrubber"><p>Select Preview Frame</p><input type="range" min="0" max="5" step="0.5" defaultValue="0" onChange={handleFrameScrub} /></div>)}
         <hr />
         <h3>ROI Presets</h3>
-        <select onChange={handlePresetSelect} value={selectedPreset}>
-          <option value="">-- Load a Preset --</option>
-          {presets.map(name => <option key={name} value={name}>{name}</option>)}
-        </select>
+        <select onChange={handlePresetSelect} value={selectedPreset}><option value="">-- Load a Preset --</option>{presets.map(name => <option key={name} value={name}>{name}</option>)}</select>
         <input type="text" placeholder="Enter new preset name..." value={newPresetName} onChange={e => setNewPresetName(e.target.value)} />
         <button onClick={handleSavePreset} disabled={!newPresetName || rois.length === 0}>Save/Update Preset</button>
         <hr />
@@ -300,14 +258,13 @@ function App() {
             {liveFrame ? <img src={liveFrame} alt="Live feed" /> : previewFrame ? <img src={previewFrame} alt="Video preview" /> : <div className="placeholder">{systemMessage}</div>}
           </div>
         </div>
-        {/* --- NEW: The persistent alert box with dismiss buttons --- */}
         {alerts.length > 0 && (
           <div className="alerts-container">
             <h3>Live Alerts</h3>
-            {alerts.map((alert, i) => (
+            {alerts.map((alert) => (
               <div key={alert.id} className="alert-item">
                 <p>{alert.text}</p>
-                <button onClick={() => dismissAlert(i)} className="dismiss-btn">×</button>
+                <button onClick={() => dismissAlert(alert.id)} className="dismiss-btn">×</button>
               </div>
             ))}
           </div>

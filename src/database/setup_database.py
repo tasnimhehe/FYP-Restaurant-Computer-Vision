@@ -93,8 +93,8 @@ def main():
         eventID TEXT NOT NULL, 
         alertType TEXT NOT NULL, 
         timestamp TEXT NOT NULL, 
-        isAcknowledged INTEGER NOT NULL DEFAULT 0, 
-        FOREIGN KEY (eventID) REFERENCES EventLog (eventID) 
+        isAcknowledged INTEGER NOT NULL DEFAULT 0,
+        description TEXT 
     );
     """
     

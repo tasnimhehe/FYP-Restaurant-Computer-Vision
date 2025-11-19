@@ -104,3 +104,26 @@ def add_customer_if_not_exists(customer_id):
         conn.commit()
     finally:
         conn.close()
+
+
+def log_alert(alert_type, full_description):
+    """Logs a triggered alert to the AlertLog table."""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    try:
+        alert_id = f"{alert_type}-{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        event_id_placeholder = "EVT_PLACEHOLDER"
+
+        # You may need to add the 'description' column to your database if it is missing.
+        # If you get an error like "no such column: description", run the database setup again
+        # or manually add it.
+        sql = """INSERT INTO AlertLog (alertID, eventID, alertType, timestamp, description) 
+                 VALUES (?, ?, ?, ?, ?)"""
+        cursor.execute(sql, (alert_id, event_id_placeholder, alert_type, timestamp, full_description))
+        conn.commit()
+        print(f"Logged Alert: {alert_type}")
+    except sqlite3.Error as e:
+        print(f"Database error in log_alert: {e}")
+    finally:
+        conn.close()
