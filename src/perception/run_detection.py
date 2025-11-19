@@ -16,7 +16,7 @@ from src.database import handler as db_handler
 
 # CONFIGURATION
 CUSTOM_MODEL_PATH = 'src/perception/best.pt'
-PERSON_MODEL_PATH = 'yolov8n.pt'
+PERSON_MODEL_PATH = 'src/perception/yolov8n.pt'
 RESIZE_WIDTH = 720
 FRAME_SKIP = 5
 
