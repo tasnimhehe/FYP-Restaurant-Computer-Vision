@@ -1,112 +1,128 @@
+# src/database/setup_database.py
+
 import sqlite3
 
-# --- CONFIGURATION ---
-DB_PATH = 'restaurant_monitoring.db' # The database file will be created in the root of your project folder.
+DB_PATH = 'restaurant_monitoring.db'
 
 def create_connection(db_file):
-    """ Create a database connection to the SQLite database specified by db_file """
     conn = None
     try:
         conn = sqlite3.connect(db_file)
-        print(f"SQLite version: {sqlite3.version}")
         print(f"Successfully connected to database at '{db_file}'")
     except sqlite3.Error as e:
         print(e)
     return conn
 
-def create_table(conn, create_table_sql):
-    """ Create a table from the create_table_sql statement """
+def execute_sql(conn, sql_statement):
     try:
         cursor = conn.cursor()
-        cursor.execute(create_table_sql)
+        cursor.execute(sql_statement)
     except sqlite3.Error as e:
         print(e)
 
 def main():
-    """ Main function to create the database and all tables """
-    
-    sql_create_customer_table = """
-    CREATE TABLE IF NOT EXISTS Customer (
-        customerID VARCHAR(5) PRIMARY KEY,
-        ageGroup VARCHAR(7),
-        gender VARCHAR(1)
+    # --- SQL Table Definitions ---
+    sql_create_presets_table = """
+    CREATE TABLE IF NOT EXISTS Presets (
+        presetID INTEGER PRIMARY KEY AUTOINCREMENT,
+        presetName TEXT NOT NULL UNIQUE
     );
     """
-
-    sql_create_behaviour_table = """
-    CREATE TABLE IF NOT EXISTS Behaviour (
-    behaviourID VARCHAR(4) PRIMARY KEY,
-    customerID VARCHAR(5),
-    behaviourName TEXT,
-    confidenceScore DECIMAL,
-    repeatMovement INT,
-    startTime TEXT,
-    endTime TEXT,
-    durationInMinutes INT,
-    suspicious INTEGER NOT NULL DEFAULT 0 CHECK(suspicious IN (0, 1)),
-    FOREIGN KEY (customerID) REFERENCES Customer (customerID)
-);
-"""
 
     sql_create_area_table = """
     CREATE TABLE IF NOT EXISTS Area (
-        areaID VARCHAR(5) PRIMARY KEY,
+        areaID INTEGER PRIMARY KEY AUTOINCREMENT,
+        presetID INTEGER NOT NULL,
         areaName TEXT NOT NULL,
-        description TEXT
-    );
-    """
-    
-    sql_create_money_table = """
-    CREATE TABLE IF NOT EXISTS Money (
-        moneyID VARCHAR(5) PRIMARY KEY,
-        areaID VARCHAR(5),
-        moneyType VARCHAR(10),
-        FOREIGN KEY (areaID) REFERENCES Area (areaID)
-    );
-    """
-    
-    sql_create_crowd_density_log_table = """
-    CREATE TABLE IF NOT EXISTS CrowdDensityLog (
-        crowdDensityID VARCHAR(5) PRIMARY KEY,
-        areaID VARCHAR(5),
-        customerCount INT NOT NULL,
-        timestamp TEXT NOT NULL,
-        FOREIGN KEY (areaID) REFERENCES Area (areaID)
+        coordinates TEXT NOT NULL,
+        FOREIGN KEY (presetID) REFERENCES Presets (presetID)
     );
     """
 
-    sql_create_alert_table = """
-    CREATE TABLE IF NOT EXISTS Alert (
-        alertID VARCHAR(4) PRIMARY KEY,
-        behaviourID VARCHAR(4),
-        crowdDensityID VARCHAR(5),
-        moneyID VARCHAR(5),
-        description TEXT,
-        alertType TEXT NOT NULL,
-        FOREIGN KEY (behaviourID) REFERENCES Behaviour (behaviourID),
-        FOREIGN KEY (crowdDensityID) REFERENCES CrowdDensityLog (crowdDensityID),
-        FOREIGN KEY (moneyID) REFERENCES Money (moneyID)
+    sql_create_service_time_log_table = """
+    CREATE TABLE IF NOT EXISTS ServiceTimeLog (
+        logID INTEGER PRIMARY KEY AUTOINCREMENT,
+        startTime TEXT NOT NULL,
+        endTime TEXT NOT NULL,
+        customersServed INTEGER NOT NULL
+    );
+    """
+    
+    # --- Other tables (mostly unchanged) ---
+    sql_create_customer_table = """
+    CREATE TABLE IF NOT EXISTS Customer ( 
+        customerID TEXT PRIMARY KEY, 
+        ageGroup TEXT, 
+        gender TEXT 
+    );
+    """
+    
+    sql_create_behaviour_types_table = """
+    CREATE TABLE IF NOT EXISTS BehaviourTypes ( 
+        behaviourTypeID INTEGER PRIMARY KEY AUTOINCREMENT, 
+        behaviourName TEXT NOT NULL UNIQUE, 
+        isSuspicious INTEGER NOT NULL DEFAULT 0 
     );
     """
 
-    # Create a database connection
+    sql_create_money_types_table = """
+    CREATE TABLE IF NOT EXISTS MoneyTypes ( 
+        moneyTypeID INTEGER PRIMARY KEY AUTOINCREMENT, 
+        moneyName TEXT NOT NULL UNIQUE 
+    );
+    """
+    
+    sql_create_event_log_table = """
+    CREATE TABLE IF NOT EXISTS EventLog ( 
+        eventID TEXT PRIMARY KEY, 
+        customerID TEXT, 
+        behaviourTypeID INTEGER NOT NULL, 
+        moneyTypeID INTEGER, 
+        startTime TEXT NOT NULL, 
+        endTime TEXT, 
+        screenshot_path TEXT, 
+        FOREIGN KEY (customerID) REFERENCES Customer (customerID), 
+        FOREIGN KEY (behaviourTypeID) REFERENCES BehaviourTypes (behaviourTypeID), 
+        FOREIGN KEY (moneyTypeID) REFERENCES MoneyTypes (moneyTypeID) 
+    );
+    """
+    
+    sql_create_alert_log_table = """
+    CREATE TABLE IF NOT EXISTS AlertLog ( 
+        alertID TEXT PRIMARY KEY, 
+        eventID TEXT NOT NULL, 
+        alertType TEXT NOT NULL, 
+        timestamp TEXT NOT NULL, 
+        isAcknowledged INTEGER NOT NULL DEFAULT 0,
+        description TEXT 
+    );
+    """
+    
     conn = create_connection(DB_PATH)
 
-    # Create tables
     if conn is not None:
         print("Creating tables...")
-        create_table(conn, sql_create_customer_table)
-        create_table(conn, sql_create_behaviour_table)
-        create_table(conn, sql_create_area_table)
-        create_table(conn, sql_create_money_table)
-        create_table(conn, sql_create_crowd_density_log_table)
-        create_table(conn, sql_create_alert_table)
+        execute_sql(conn, sql_create_presets_table)
+        execute_sql(conn, sql_create_area_table)
+        execute_sql(conn, sql_create_service_time_log_table)
+        execute_sql(conn, sql_create_customer_table)
+        execute_sql(conn, sql_create_behaviour_types_table)
+        execute_sql(conn, sql_create_money_types_table)
+        execute_sql(conn, sql_create_event_log_table)
+        execute_sql(conn, sql_create_alert_log_table)
         
+        # --- Pre-populate Lookup Tables ---
+        cursor = conn.cursor()
+        behaviours = [('long_wait', 1), ('unattended_item', 1), ('hand_raise', 0), ('queuing', 0)]
+        cursor.executemany("INSERT OR IGNORE INTO BehaviourTypes (behaviourName, isSuspicious) VALUES (?, ?)", behaviours)
+        money_notes = [('RM1',), ('RM5',), ('RM10',), ('RM20',), ('RM50',), ('RM100',)]
+        cursor.executemany("INSERT OR IGNORE INTO MoneyTypes (moneyName) VALUES (?)", money_notes)
+        
+        conn.commit()
         conn.close()
-        print("Database tables created successfully and connection is closed.")
+        print("Database setup complete.")
     else:
-        print("Error! cannot create the database connection.")
+        print("Error! Cannot create the database connection.")
 
-# This part allows the script to be run directly from the command line
 if __name__ == '__main__':
     main()

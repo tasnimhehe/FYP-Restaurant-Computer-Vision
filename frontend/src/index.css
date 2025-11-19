@@ -11,3 +11,33 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
 }
+
+/* Add these styles to your existing App.css */
+
+.sidebar select {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background-color: white;
+}
+
+.alerts-container {
+  margin-top: 15px;
+  padding: 15px;
+  background-color: #fffbe6;
+  border: 1px solid #ffe58f;
+  border-radius: 8px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.alerts-container h3 {
+  margin-top: 0;
+  color: #d46b08;
+}
+
+.alerts-container p {
+  margin: 5px 0;
+  color: #d48806;
+}
