@@ -25,7 +25,7 @@ ZONE_COLORS = {
 CUSTOM_MODEL_PATH = 'src/perception/best.pt'
 PERSON_MODEL_PATH = 'yolov8n.pt'     # CHANGED
 RESIZE_WIDTH = 720
-FRAME_SKIP = 5                      # CHANGED
+FRAME_SKIP = 3                       # CHANGED
 
 # MODEL LOADING
 try:
@@ -166,7 +166,8 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
                 for tid in dz.tracker_id:
                     service_session['customers_served_set'].add(tid)
 
-            # Annotations (unchanged)
+            # Annotations
+            # 1. Draw wait times for people in the queue (unchanged)
             for i, tid in enumerate(dz.tracker_id):
                 box = dz.xyxy[i]
                 x1, y1, _, _ = map(int, box)
@@ -179,10 +180,26 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
                     (0, 0, 255) if times[i] > 30 else (255, 255, 255),
                     2
                 )
+
+            # 2. Draw IDs or "Staff" label
             for box, tid in zip(tracked.xyxy, tracked.tracker_id):
                 x1, y1, x2, y2 = map(int, box)
-                cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), (255, 0, 255), 2)
-                cv2.putText(annotated_frame, f"ID: {tid}", (x1, y1 - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 0, 255), 2)
+                
+                # Calculate the center of the person to check if they are in the zone
+                cx, cy = int((x1 + x2) / 2), int(y2) # using bottom center is usually more accurate for feet/location
+                
+                label = f"ID: {tid}"
+                box_color = (255, 0, 255) # Default Magenta
+
+                # Check if this specific person is inside the Staff Zone
+                if staff_zone:
+                    is_staff = Polygon(staff_zone.polygon).contains(Point(cx, cy))
+                    if is_staff:
+                        label = "Staff"
+                        box_color = (0, 255, 0) # Green for staff
+
+                cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), box_color, 2)
+                cv2.putText(annotated_frame, label, (x1, y1 - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, box_color, 2)
 
         # ------------------------------------------------------------------------------------
         # TABLE DETECTION (Updated to apply zone filtering correctly)
