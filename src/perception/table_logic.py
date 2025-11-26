@@ -14,25 +14,27 @@ from src.database import handler as db_handler
 
 # --- CONFIG ---
 ZONE_COLORS = {
-    "occupied": sv.Color(255, 0, 0),          
-    "unoccupied_dirty": sv.Color(255, 255, 0),
-    "unoccupied_clean": sv.Color(0, 255, 0),  
-    "tables_area": sv.Color(255, 255, 255)    # White outline for area
+    "occupied": sv.Color(255, 0, 0),          # Red
+    "unoccupied_dirty": sv.Color(255, 255, 0),# Yellow
+    "unoccupied_clean": sv.Color(0, 255, 0),  # Green
+    "tables_area": sv.Color(255, 165, 0)      # Orange
 }
 CUSTOM_MODEL_PATH = 'src/perception/best.pt'
 TABLE_STATUS_MODEL_PATH = 'src/perception/tablestatus.pt'
 PERSON_MODEL_PATH = 'yolov8n.pt'
 
 class TableProcessor:
-    def __init__(self, table_zones: Dict[str, sv.PolygonZone], tables_area_zone: Optional[sv.PolygonZone]):
+    def __init__(self, video_fps, table_zones: Dict[str, sv.PolygonZone], tables_area_zone: Optional[sv.PolygonZone]):
         print("Loading Table Processor Models...")
         self.custom_model = YOLO(CUSTOM_MODEL_PATH)
         self.table_status_model = YOLO(TABLE_STATUS_MODEL_PATH)
         self.person_model = YOLO(PERSON_MODEL_PATH)
+        
+        # ADDED TRACKER
+        self.tracker = sv.ByteTrack(frame_rate=video_fps)
 
-        # WE STORE ONLY THE ZONES WE NEED FOR TABLES
-        self.table_zones = table_zones      # Table 1, Table 2...
-        self.tables_area_zone = tables_area_zone # The big area
+        self.table_zones = table_zones
+        self.tables_area_zone = tables_area_zone
         
         self.last_known_table_statuses = {name: "unoccupied_clean" for name in self.table_zones.keys()}
         self.hand_raise_candidates = {} 
@@ -42,7 +44,12 @@ class TableProcessor:
 
         # 1. VISUALIZATION - Draw Tables Area
         if self.tables_area_zone:
-            annotated_frame = sv.draw_polygon(annotated_frame, self.tables_area_zone.polygon, ZONE_COLORS["tables_area"])
+            annotated_frame = sv.draw_polygon(annotated_frame, self.tables_area_zone.polygon, ZONE_COLORS["tables_area"], thickness=2)
+            x_min = int(np.min(self.tables_area_zone.polygon[:, 0]))
+            y_min = int(np.min(self.tables_area_zone.polygon[:, 1]))
+            text_y = max(20, y_min - 10)
+            cv2.putText(annotated_frame, "Tables Area", (x_min, text_y), 
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 165, 255), 2)
 
         # 2. RUN MODELS
         table_results = self.table_status_model.predict(annotated_frame, verbose=False)[0]
@@ -52,6 +59,9 @@ class TableProcessor:
         person_results = self.person_model.predict(annotated_frame, classes=[person_class_id], verbose=False)[0]
         person_detections = sv.Detections.from_ultralytics(person_results)
         person_detections = person_detections[person_detections.confidence > 0.5]
+        
+        # ENABLE TRACKING
+        tracked_persons = self.tracker.update_with_detections(person_detections)
 
         custom_names = {v: k for k, v in self.custom_model.names.items()}
         hand_id = custom_names.get('hand_raised')
@@ -60,12 +70,13 @@ class TableProcessor:
             res = self.custom_model.predict(annotated_frame, classes=[hand_id], verbose=False)[0]
             hand_detections = sv.Detections.from_ultralytics(res)
 
-        # 3. PROCESS INDIVIDUAL TABLES (Table 1, Table 2...)
+        # 3. PROCESS INDIVIDUAL TABLES
         current_statuses = {}
         for name, zone in self.table_zones.items():
             status = "unoccupied_clean"
-            # Logic: People overlap OR Objects on table
-            people_in = person_detections[zone.trigger(detections=person_detections)]
+            
+            # Logic: Check if TRACKED people are in the zone
+            people_in = tracked_persons[zone.trigger(detections=tracked_persons)]
             if len(people_in) > 0:
                 status = "occupied"
             else:
@@ -88,21 +99,55 @@ class TableProcessor:
 
             zone_obj = self.table_zones[name]
             color = ZONE_COLORS.get(status, sv.Color(255, 255, 255))
-            annotated_frame = sv.draw_polygon(annotated_frame, zone_obj.polygon, color)
             
-            anchor = sv.get_polygon_center(polygon=zone_obj.polygon)
-            annotated_frame = sv.draw_text(
-                scene=annotated_frame, text=f"{name}: {status}", text_anchor=anchor,
-                background_color=color, text_color=sv.Color(0, 0, 0)
-            )
+            annotated_frame = sv.draw_polygon(annotated_frame, zone_obj.polygon, color, thickness=2)
+            
+            x_min = int(np.min(zone_obj.polygon[:, 0]))
+            y_min = int(np.min(zone_obj.polygon[:, 1]))
+            
+            line1 = ""
+            line2 = ""
+            
+            if status == 'occupied':
+                line1 = f"{name} occupied"
+                text_y_line1 = y_min - 10
+            elif status == 'unoccupied_clean':
+                line1 = f"{name} unoccupied"
+                line2 = "status: clean"
+                text_y_line2 = y_min - 10
+                text_y_line1 = y_min - 25
+            elif status == 'unoccupied_dirty':
+                line1 = f"{name} unoccupied"
+                line2 = "status: dirty"
+                text_y_line2 = y_min - 10
+                text_y_line1 = y_min - 25
+            else:
+                line1 = f"{name} {status}"
+                text_y_line1 = y_min - 10
 
-        # 5. DRAW PERSONS (Strictly inside Tables Area)
+            font_scale = 0.5
+            thickness = 1
+            text_color = (255, 255, 255) 
+
+            if text_y_line1 < 15: 
+                text_y_line1 = y_min + 20
+                if line2: text_y_line2 = y_min + 35
+
+            cv2.putText(annotated_frame, line1, (x_min, text_y_line1), cv2.FONT_HERSHEY_SIMPLEX, font_scale, text_color, thickness)
+            if line2:
+                cv2.putText(annotated_frame, line2, (x_min, text_y_line2), cv2.FONT_HERSHEY_SIMPLEX, font_scale, text_color, thickness)
+
+        # 5. DRAW TRACKED PERSONS WITH IDs
         if self.tables_area_zone:
-            people_in_area = person_detections[self.tables_area_zone.trigger(detections=person_detections)]
-            for box in people_in_area.xyxy:
+            # Filter tracked persons inside the Table Area
+            people_in_area = tracked_persons[self.tables_area_zone.trigger(detections=tracked_persons)]
+            
+            # Use zip to get box AND tracker_id
+            for box, tid in zip(people_in_area.xyxy, people_in_area.tracker_id):
                 x1, y1, x2, y2 = map(int, box)
                 cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), (255, 0, 255), 2)
-                cv2.putText(annotated_frame, "Customer", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 255), 2)
+                # Show ID instead of just "Customer"
+                cv2.putText(annotated_frame, f"ID: {tid}", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 255), 2)
 
         # 6. HAND RAISES
         for box in hand_detections.xyxy:

@@ -44,8 +44,6 @@ class QueueProcessor:
         self.model = YOLO(PERSON_MODEL_PATH)
         self.tracker = sv.ByteTrack(frame_rate=video_fps)
         self.fps_timer = FPSBasedTimer(fps=video_fps)
-        
-        # WE STORE ONLY THE ZONES WE NEED FOR FOH
         self.queue_zone = queue_zone
         self.staff_zone = staff_zone
         
@@ -59,11 +57,24 @@ class QueueProcessor:
     async def process_frame(self, annotated_frame, manager):
         kpis = {"queue_count": 0}
         
-        # 1. VISUALIZATION - Only Draw FOH Zones
+        # 1. VISUALIZATION
         if self.queue_zone:
-            annotated_frame = sv.draw_polygon(annotated_frame, self.queue_zone.polygon, ZONE_COLORS["Queue Zone"])
+            annotated_frame = sv.draw_polygon(annotated_frame, self.queue_zone.polygon, ZONE_COLORS["Queue Zone"], thickness=2)
+            
+            x_min = int(np.min(self.queue_zone.polygon[:, 0]))
+            y_min = int(np.min(self.queue_zone.polygon[:, 1]))
+            text_y = max(20, y_min - 10)
+            cv2.putText(annotated_frame, "Queue Zone", (x_min, text_y), 
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 215, 0), 2)
+
         if self.staff_zone:
-            annotated_frame = sv.draw_polygon(annotated_frame, self.staff_zone.polygon, ZONE_COLORS["Staff Zone"])
+            annotated_frame = sv.draw_polygon(annotated_frame, self.staff_zone.polygon, ZONE_COLORS["Staff Zone"], thickness=2)
+            
+            x_min = int(np.min(self.staff_zone.polygon[:, 0]))
+            y_min = int(np.min(self.staff_zone.polygon[:, 1]))
+            text_y = max(20, y_min - 10)
+            cv2.putText(annotated_frame, "Staff Zone", (x_min, text_y), 
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
 
         if not self.queue_zone:
             return annotated_frame, kpis
@@ -122,7 +133,7 @@ class QueueProcessor:
             for tid in dz.tracker_id:
                 self.service_session['customers_served_set'].add(tid)
 
-        # 6. DRAW PERSONS (Show everyone in FOH mode)
+        # 6. DRAW PERSONS
         for box, tid in zip(tracked.xyxy, tracked.tracker_id):
             x1, y1, x2, y2 = map(int, box)
             cx, cy = int((x1 + x2) / 2), int(y2)

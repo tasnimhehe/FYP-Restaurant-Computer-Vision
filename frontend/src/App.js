@@ -7,21 +7,19 @@ const API_URL = "http://127.0.0.1:8000";
 const ZONE_COLORS = {
   'Queue Zone': '#FFD700',   // Gold
   'Staff Zone': '#00FF00',   // Green
-  'Tables Area': '#FF0000',  // Red
+  'Tables Area': '#FFA500',  // Orange
   'default_table': '#00BFFF', // DeepSkyBlue
 };
 
 function App() {
   // --- State Management ---
-  const [rois, setRois] = useState([]); // { name, type, coords }
-  const [drawingMode, setDrawingMode] = useState(null); // e.g., { type: 'polygon', name: 'Queue Zone' } or { type: 'rectangle', baseName: 'Table' }
+  const [rois, setRois] = useState([]); 
+  const [drawingMode, setDrawingMode] = useState(null); 
   const [currentPolygonPoints, setCurrentPolygonPoints] = useState([]);
   
-  // New state for rectangle drawing
   const [isDragging, setIsDragging] = useState(false);
-  const [currentRectangle, setCurrentRectangle] = useState(null); // { start: [x,y], end: [x,y] }
+  const [currentRectangle, setCurrentRectangle] = useState(null); 
 
-  // Other component state
   const [kpis, setKpis] = useState({ queue_count: 0, occupied_tables: 0, dirty_tables: 0, clean_tables: 0 });
   const [alerts, setAlerts] = useState([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -57,7 +55,7 @@ function App() {
 
   useEffect(() => { fetchPresets(); }, []);
 
-  // --- Keyboard Handling (for Polygon Drawing ONLY) ---
+  // --- Keyboard Handling ---
   useEffect(() => {
     const handleKey = (e) => {
       if (!drawingMode || drawingMode.type !== 'polygon') return;
@@ -88,19 +86,15 @@ function App() {
     const displayEl = videoDisplayRef.current;
     if (!displayEl) return;
 
+    // Use intrinsic size or bounding rect, but key is the CSS ensuring tight fit
     const rect = displayEl.getBoundingClientRect();
     canvas.width = rect.width;
     canvas.height = rect.height;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // --- THE FIX IS HERE ---
-    // If analysis is running, STOP drawing the blueprint overlays.
-    // This allows the Python video (with correct filtered zones) to be seen clearly.
-    if (isAnalyzing) return;
-    // ----------------------
+    if (isAnalyzing) return; 
 
-    // Draw all saved ROIs (polygons and rectangles)
     rois.forEach(roi => {
       const color = ZONE_COLORS[roi.name] || ZONE_COLORS.default_table;
       ctx.strokeStyle = color;
@@ -123,7 +117,6 @@ function App() {
       }
     });
 
-    // Draw current polygon being created
     if (drawingMode?.type === 'polygon' && currentPolygonPoints.length > 0) {
       const color = ZONE_COLORS[drawingMode.name] || '#FFFFFF';
       ctx.strokeStyle = color;
@@ -134,7 +127,6 @@ function App() {
       ctx.stroke();
     }
 
-    // Draw current rectangle being dragged
     if (isDragging && currentRectangle) {
       ctx.strokeStyle = ZONE_COLORS.default_table;
       ctx.lineWidth = 1;
@@ -142,10 +134,9 @@ function App() {
       ctx.strokeRect(start[0] * canvas.width, start[1] * canvas.height, (end[0] - start[0]) * canvas.width, (end[1] - start[1]) * canvas.height);
     }
     
-    // dependency on isAnalyzing added here
   }, [rois, drawingMode, currentPolygonPoints, isDragging, currentRectangle, previewFrame, liveFrame, isAnalyzing]);
 
-  // --- Event Handlers for Drawing ---
+  // --- Event Handlers ---
   const getNextTableName = () => {
     const tableNumbers = rois
       .filter(r => r.name.startsWith("Table "))
@@ -199,8 +190,6 @@ function App() {
   const handleMouseUp = () => {
     if (!isDragging || !currentRectangle) return;
     const { start, end } = currentRectangle;
-
-    // Ensure start is top-left and end is bottom-right
     const topLeft = [Math.min(start[0], end[0]), Math.min(start[1], end[1])];
     const bottomRight = [Math.max(start[0], end[0]), Math.max(start[1], end[1])];
     
@@ -209,14 +198,12 @@ function App() {
       type: 'rectangle',
       coords: [topLeft, bottomRight]
     };
-
     setRois(currentRois => [...currentRois, newRoi]);
     setIsDragging(false);
     setCurrentRectangle(null);
     setDrawingMode(null);
   };
   
-  // --- Preset and Video Handling ---
   const handleSavePreset = async () => {
     if (!newPresetName) return alert("Please enter a name for the preset.");
     try {
@@ -245,14 +232,24 @@ function App() {
     if (videoRef.current) videoRef.current.src = videoURL;
   };
 
+  // --- RESOLUTION FIX HERE ---
   const captureFrame = () => {
     if (!videoRef.current) return;
     const video = videoRef.current;
+    
+    // We force standard width of 1280px to match Backend.
+    const targetWidth = 1280;
+    const aspectRatio = video.videoHeight / video.videoWidth;
+    const targetHeight = targetWidth * aspectRatio;
+
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    
     const ctx = canvas.getContext("2d");
+    // Draw the video frame scaled to 1280px
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    
     setPreviewFrame(canvas.toDataURL("image/jpeg"));
   };
   
@@ -263,15 +260,12 @@ function App() {
     fetchRoisForPreset(name);
   };
 
-  // --- Analysis and WebSocket Logic ---
   const handleStartAnalysis = (mode) => {
     if (!selectedFile) return alert("Upload a video first.");
     if (!selectedPreset) return alert("Select an ROI preset first.");
     setIsAnalyzing(true);
     setSystemMessage("Connecting...");
     setLiveFrame(null);
-    // Note: We don't setPreviewFrame(null) here because we might want to keep the frame 
-    // until the first video packet arrives, but setIsAnalyzing(true) will hide the canvas overlays immediately.
     setAlerts([]);
 
     const ws = new WebSocket(`ws://${API_URL.split('//')[1]}/ws/video-stream`);
@@ -310,7 +304,6 @@ function App() {
   return (
     <div className="App">
       <video ref={videoRef} style={{ display: "none" }} onLoadedMetadata={captureFrame} onSeeked={captureFrame} />
-      
       <div className="sidebar">
         <h2>Controls</h2>
         <input type="file" accept="video/mp4" onChange={handleVideoUpload} disabled={isAnalyzing} />
@@ -357,7 +350,7 @@ function App() {
               onMouseDown={handleMouseDown}
               onMouseMove={handleMouseMove}
               onMouseUp={handleMouseUp}
-              onMouseLeave={handleMouseUp} // Cancel drag if mouse leaves
+              onMouseLeave={handleMouseUp} 
             />
             {liveFrame ? <img src={liveFrame} alt="Live feed" /> : previewFrame ? <img src={previewFrame} alt="Preview frame" /> : <div className="placeholder">{systemMessage}</div>}
           </div>

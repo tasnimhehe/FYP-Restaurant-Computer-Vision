@@ -11,7 +11,10 @@ from src.database import handler as db_handler
 from src.perception.queue_logic import QueueProcessor
 from src.perception.table_logic import TableProcessor
 
-RESIZE_WIDTH = 720
+# --- CONFIG ---
+# STANDARD RESOLUTION SETTING
+# 1280 is generally the best balance for speed vs accuracy for web streaming
+TARGET_WIDTH = 1280 
 FRAME_SKIP = 3
 
 async def run_tracking_on_video(video_path: str, detection_mode: str, preset_name: str, manager):
@@ -21,13 +24,18 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
         await manager.broadcast(json.dumps({"error": f"Could not get video info: {e}"}))
         return
 
-    # --- ROI PROCESSING & SORTING ---
-    resize_ratio = RESIZE_WIDTH / video_info.width
+    # --- RESOLUTION STANDARDIZATION ---
+    # We force the width to 1280. We calculate height based on ratio so image isn't squashed.
+    resize_ratio = TARGET_WIDTH / video_info.width
     resize_height = int(video_info.height * resize_ratio)
+    
+    # Use these dimensions for everything: Drawing zones AND resizing frames.
+    process_width = TARGET_WIDTH
+    process_height = resize_height
 
+    # --- ROI PROCESSING ---
     all_rois_data = db_handler.get_rois_for_preset(preset_name)
     
-    # We create buckets to hold specific zones
     queue_zone_poly = None
     staff_zone_poly = None
     tables_area_poly = None
@@ -44,11 +52,12 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
         else:
             full_coords = coords
 
-        pixel_points = (full_coords * np.array([RESIZE_WIDTH, resize_height])).astype(int)
+        # CRITICAL: Scale coordinates to the NEW standardized resolution
+        pixel_points = (full_coords * np.array([process_width, process_height])).astype(int)
         zone = sv.PolygonZone(polygon=pixel_points)
         name = roi_data["name"]
 
-        # SORTING LOGIC (Simulating your old manual key lookup)
+        # SORTING LOGIC
         if name == "Queue Zone":
             queue_zone_poly = zone
         elif name == "Staff Zone":
@@ -56,15 +65,14 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
         elif name == "Tables Area":
             tables_area_poly = zone
         elif name.startswith("Table"):
-            # This catches "Table 1", "Table 2", etc.
             individual_table_zones[name] = zone
 
     # --- PROCESSOR SELECTION ---
     processor = None
     try:
+        # We pass the FPS, but the processor doesn't care about resolution size
+        # because the zones are already pre-scaled to the correct size above.
         if detection_mode == 'people_actions':
-            # FOH Mode: Pass ONLY Queue and Staff. 
-            # It DOES NOT receive the tables, so it cannot draw them.
             processor = QueueProcessor(
                 video_fps=video_info.fps, 
                 queue_zone=queue_zone_poly, 
@@ -72,9 +80,8 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
             )
         
         elif detection_mode == 'tables':
-            # Table Mode: Pass ONLY Tables and Area.
-            # It DOES NOT receive Queue/Staff, so it cannot draw them.
             processor = TableProcessor(
+                video_fps=video_info.fps,
                 table_zones=individual_table_zones, 
                 tables_area_zone=tables_area_poly
             )
@@ -94,7 +101,8 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
         if frame_count % FRAME_SKIP != 0:
             continue
 
-        annotated_frame = cv2.resize(frame, (RESIZE_WIDTH, resize_height))
+        # CRITICAL: Resize the frame to match the standardized zones
+        annotated_frame = cv2.resize(frame, (process_width, process_height))
 
         try:
             annotated_frame, kpis = await processor.process_frame(annotated_frame, manager)
@@ -103,6 +111,7 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
             break
 
         try:
+            # Encode the standardized frame
             _, buffer = cv2.imencode('.jpg', annotated_frame)
             encoded = base64.b64encode(buffer).decode("utf-8")
             await manager.broadcast(json.dumps({"image": f"data:image/jpeg;base64,{encoded}", "kpis": kpis}))
