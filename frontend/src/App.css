@@ -7,7 +7,7 @@ body {
     'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   background-color: #f0f2f5;
   color: #333;
-  overflow: hidden; /* Prevent global scrollbars on the page */
+  overflow: hidden; 
 }
 
 .App {
@@ -25,14 +25,14 @@ hr {
 /* --- Sidebar --- */
 .sidebar {
   width: 300px;
-  flex-shrink: 0; /* Prevent sidebar from shrinking */
+  flex-shrink: 0; 
   background-color: #ffffff;
   padding: 20px;
   box-shadow: 2px 0 5px rgba(0,0,0,0.1);
   display: flex;
   flex-direction: column;
   gap: 15px;
-  overflow-y: auto; /* Allow sidebar to scroll if its content gets too long */
+  overflow-y: auto; 
 }
 
 .sidebar h2, .sidebar h3 {
@@ -71,12 +71,6 @@ hr {
   border-radius: 4px;
 }
 
-.table-drawer {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-}
-
 .frame-scrubber p {
   margin: 0 0 5px 0;
   font-size: 14px;
@@ -93,14 +87,14 @@ hr {
   padding: 20px;
   display: flex;
   flex-direction: column;
-  overflow: hidden; /* Prevent this section from creating scrollbars */
+  overflow: hidden; 
 }
 
 .app-header h1 {
   text-align: center;
   margin: 0 0 20px 0;
   font-size: 28px;
-  flex-shrink: 0; /* Prevent header from being squished */
+  flex-shrink: 0; 
 }
 
 .kpi-container {
@@ -121,28 +115,32 @@ hr {
 .kpi-card h3 { margin: 0; font-size: 36px; }
 .kpi-card p { margin: 5px 0 0 0; color: #86868b; }
 
-/* --- Video Display Section --- */
+/* --- Video Display Section (THE FIX) --- */
 .video-display-container {
-  flex-grow: 1; /* Allow this container to fill the remaining vertical space */
-  min-height: 0; /* Critical for flexbox to allow its children to shrink properly */
+  flex-grow: 1; 
+  min-height: 0;
   display: flex;
   justify-content: center;
   align-items: center;
+  background-color: #000; /* Dark background to see the video clearly */
 }
 
 .video-display {
-  position: relative; /* This is the anchor for the drawing canvas */
-  border-radius: 12px;
-  line-height: 0; /* Removes extra space below the image */
+  /* Change from relative/block to inline-block/fit-content */
+  /* This ensures the div wraps TIGHTLY around the image, eliminating "black bars" */
+  position: relative;
+  display: inline-block;
+  line-height: 0; 
   max-width: 100%;
   max-height: 100%;
 }
 
 .video-display img {
+  display: block;
   max-width: 100%;
   max-height: 100%;
-  object-fit: contain; /* Ensures the whole image is visible without stretching */
-  border-radius: 12px;
+  /* Removed object-fit: contain because we want natural size behavior inside the wrapper */
+  border-radius: 4px;
 }
 
 .roi-canvas {
@@ -161,11 +159,12 @@ hr {
   align-items: center;
   color: #86868b;
   font-size: 18px;
-  background-color: #000;
+  background-color: #f0f2f5;
   border-radius: 12px;
-  width: 100%;
-  height: 100%;
-  min-height: 480px; /* Provides a default size before a video is loaded */
+  width: 1280px; 
+  height: 720px;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
 }
 
 /* --- Alerts Section --- */
@@ -205,7 +204,7 @@ hr {
 }
 
 .dismiss-btn {
-  background: transparent !important; /* Override general button styles */
+  background: transparent !important; 
   border: none !important;
   color: #d46b08 !important;
   font-size: 24px !important;
@@ -213,10 +212,5 @@ hr {
   cursor: pointer;
   padding: 0 8px !important;
   line-height: 1;
-  width: auto !important; /* Let the button be as wide as its content */
-}
-
-.dismiss-btn:hover {
-  color: #874d00 !important;
-  background: transparent !important;
+  width: auto !important; 
 }

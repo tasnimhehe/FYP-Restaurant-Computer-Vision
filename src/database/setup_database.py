@@ -34,6 +34,7 @@ def main():
         areaID INTEGER PRIMARY KEY AUTOINCREMENT,
         presetID INTEGER NOT NULL,
         areaName TEXT NOT NULL,
+        areaType TEXT NOT NULL DEFAULT 'polygon',
         coordinates TEXT NOT NULL,
         FOREIGN KEY (presetID) REFERENCES Presets (presetID)
     );

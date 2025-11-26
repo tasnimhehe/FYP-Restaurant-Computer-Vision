@@ -27,20 +27,41 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allo
 @app.get("/")
 def get_status(): return {"status": "API is running"}
 
-# --- NEW PRESET ENDPOINTS ---
+# --- PRESET ENDPOINTS ---
 @app.get("/presets")
 async def get_presets_list():
-    """Returns a list of all saved preset names."""
     return db_handler.get_all_presets()
 
 @app.get("/presets/{preset_name}")
 async def get_preset_rois(preset_name: str):
-    """Returns the ROI data for a specific preset."""
     return db_handler.get_rois_for_preset(preset_name)
 
 @app.post("/presets")
 async def save_rois_as_preset(preset_name: str = Body(...), rois: List[Dict[str, Any]] = Body(...)):
-    """Saves a set of ROIs as a named preset."""
+    """
+    Saves a set of ROIs as a named preset. The backend now supports two ROI types.
+    Your frontend should send a JSON body like this:
+    {
+        "preset_name": "My Restaurant",
+        "rois": [
+            {
+                "name": "Queue Zone",
+                "type": "polygon",
+                "coords": [[0.1, 0.2], [0.3, 0.4], [0.5, 0.1]]
+            },
+            {
+                "name": "Table 1",
+                "type": "rectangle",
+                "coords": [[0.6, 0.6], [0.8, 0.8]] // [Top-left point, Bottom-right point]
+            },
+            {
+                "name": "Table 2",
+                "type": "rectangle",
+                "coords": [[0.2, 0.7], [0.4, 0.9]]
+            }
+        ]
+    }
+    """
     try:
         db_handler.save_preset(preset_name, rois)
         return {"status": "success", "message": f"Preset '{preset_name}' saved."}
@@ -51,7 +72,7 @@ async def save_rois_as_preset(preset_name: str = Body(...), rois: List[Dict[str,
 async def upload_and_process_video(
     background_tasks: BackgroundTasks,
     detection_mode: str = Form(...),
-    preset_name: str = Form(...), # Preset name is now required to start analysis
+    preset_name: str = Form(...),
     video_file: UploadFile = File(...)
 ):
     temp_video_path = f"temp_{video_file.filename}"
@@ -62,7 +83,7 @@ async def upload_and_process_video(
         run_detection.run_tracking_on_video, 
         video_path=temp_video_path, 
         detection_mode=detection_mode,
-        preset_name=preset_name, # Pass the preset name to the CV engine
+        preset_name=preset_name,
         manager=manager
     )
     return {"status": "success", "message": "Analysis starting."}

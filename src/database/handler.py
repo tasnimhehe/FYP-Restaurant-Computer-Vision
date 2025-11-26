@@ -12,26 +12,20 @@ def get_all_presets():
     """Retrieves a list of all preset names."""
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
-    presets = []
-    try:
-        cursor.execute("SELECT presetName FROM Presets ORDER BY presetName")
-        rows = cursor.fetchall()
-        presets = [row[0] for row in rows]
-    except sqlite3.Error as e:
-        print(f"Database error in get_all_presets: {e}")
-    finally:
-        conn.close()
+    presets = [row[0] for row in cursor.execute("SELECT presetName FROM Presets ORDER BY presetName")]
+    conn.close()
     return presets
 
 def get_rois_for_preset(preset_name):
-    """Retrieves all ROIs associated with a specific preset name."""
+    """Retrieves all ROIs (including their type) for a specific preset name."""
     conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = sqlite3.Row # This lets us access columns by name
     cursor = conn.cursor()
     rois = []
     try:
+        # MODIFIED: Select the new areaType column
         cursor.execute("""
-            SELECT T2.areaName, T2.coordinates 
+            SELECT T2.areaName, T2.areaType, T2.coordinates 
             FROM Presets AS T1 
             JOIN Area AS T2 ON T1.presetID = T2.presetID 
             WHERE T1.presetName = ?
@@ -40,6 +34,7 @@ def get_rois_for_preset(preset_name):
         for row in rows:
             rois.append({
                 "name": row["areaName"],
+                "type": row["areaType"], # Add the type to the output
                 "coords": json.loads(row["coordinates"])
             })
     except sqlite3.Error as e:
@@ -49,28 +44,28 @@ def get_rois_for_preset(preset_name):
     return rois
 
 def save_preset(preset_name, rois):
-    """Saves a new preset and its associated ROIs."""
+    """Saves a new preset and its associated ROIs, including their type."""
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     try:
-        # Step 1: Insert the preset name and get its ID
         cursor.execute("INSERT OR IGNORE INTO Presets (presetName) VALUES (?)", (preset_name,))
         cursor.execute("SELECT presetID FROM Presets WHERE presetName = ?", (preset_name,))
-        preset_id_result = cursor.fetchone()
-        if not preset_id_result:
-            raise Exception("Failed to create or find preset ID.")
-        preset_id = preset_id_result[0]
+        preset_id = cursor.fetchone()[0]
 
-        # Step 2: Delete any old ROIs for this preset to ensure a clean save
         cursor.execute("DELETE FROM Area WHERE presetID = ?", (preset_id,))
 
-        # Step 3: Insert the new ROIs
         rois_to_insert = []
         for roi in rois:
+            # Get the type, default to 'polygon' if not provided for backward compatibility
+            roi_type = roi.get('type', 'polygon') 
             coordinates_str = json.dumps(roi['coords'])
-            rois_to_insert.append((preset_id, roi['name'], coordinates_str))
+            rois_to_insert.append((preset_id, roi['name'], roi_type, coordinates_str))
         
-        cursor.executemany("INSERT INTO Area (presetID, areaName, coordinates) VALUES (?, ?, ?)", rois_to_insert)
+        # MODIFIED: Insert into the new areaType column
+        cursor.executemany(
+            "INSERT INTO Area (presetID, areaName, areaType, coordinates) VALUES (?, ?, ?, ?)", 
+            rois_to_insert
+        )
         conn.commit()
         print(f"Successfully saved preset '{preset_name}' with {len(rois)} ROIs.")
     except sqlite3.Error as e:
