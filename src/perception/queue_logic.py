@@ -11,6 +11,7 @@ import sys
 import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.database import handler as db_handler
+from src.perception.demographics import DemographicsAnalyzer
 
 # --- CONFIG ---
 ZONE_COLORS = {
@@ -46,7 +47,7 @@ class QueueProcessor:
         self.fps_timer = FPSBasedTimer(fps=video_fps)
         self.queue_zone = queue_zone
         self.staff_zone = staff_zone
-        
+        self.demographics = DemographicsAnalyzer() # Ensure this file exists
         self.alerted_tracker_ids = set()
         self.service_session = {
             'active': False, 
@@ -133,16 +134,40 @@ class QueueProcessor:
             for tid in dz.tracker_id:
                 self.service_session['customers_served_set'].add(tid)
 
-        # 6. DRAW PERSONS
+        # 6. DRAW PERSONS (UPDATED FOR NEW DEMOGRAPHICS)
         for box, tid in zip(tracked.xyxy, tracked.tracker_id):
             x1, y1, x2, y2 = map(int, box)
+            
+            # --- DEMOGRAPHICS INTEGRATION START ---
+            demo_data = self.demographics.analyze(annotated_frame, box, tid)
+            
+            # Log to Database if it's a new analysis
+            new_peeps = self.demographics.get_new_detections()
+            for p in new_peeps:
+                db_handler.update_customer_demographics(p['id'], p['gender'], p['age_group'])
+            
+            # Create a label with Gender/Age
+            # Gender: M or F or ?
+            gender_short = demo_data['gender'][0].upper() if demo_data['gender'] != "Unknown" else "?"
+            
+            # Age: C, A, or S
+            age_short = "?"
+            if demo_data['age_group'] == "Child": age_short = "C"
+            elif demo_data['age_group'] == "Adult": age_short = "A"
+            elif demo_data['age_group'] == "Senior": age_short = "S"
+            
+            demo_label = f"{gender_short}/{age_short}"
+            # --- DEMOGRAPHICS INTEGRATION END ---
+
             cx, cy = int((x1 + x2) / 2), int(y2)
-            label = f"ID: {tid}"
+            label = f"ID:{tid} {demo_label}" 
+            
             box_color = (255, 0, 255)
             if self.staff_zone and Polygon(self.staff_zone.polygon).contains(Point(cx, cy)):
                 label = "Staff"
                 box_color = (0, 255, 0)
+            
             cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), box_color, 2)
-            cv2.putText(annotated_frame, label, (x1, y1 - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, box_color, 2)
+            cv2.putText(annotated_frame, label, (x1, y1 - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, box_color, 2)
 
         return annotated_frame, kpis

@@ -122,3 +122,21 @@ def log_alert(alert_type, full_description):
         print(f"Database error in log_alert: {e}")
     finally:
         conn.close()
+
+def update_customer_demographics(customer_id, gender, age_group):
+    """Updates the customer record with gender and age group."""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    try:
+        # Use INSERT OR REPLACE so we update if entry exists, or insert if new
+        sql = """
+        INSERT OR REPLACE INTO Customer (customerID, ageGroup, gender) 
+        VALUES (?, ?, ?)
+        """
+        cursor.execute(sql, (str(customer_id), age_group, gender))
+        conn.commit()
+        # print(f"Updated Customer {customer_id}: {gender}, {age_group}") # Debug
+    except sqlite3.Error as e:
+        print(f"Database error in update_customer_demographics: {e}")
+    finally:
+        conn.close()
