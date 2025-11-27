@@ -1,9 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
+  PieChart, Pie, Cell 
+} from 'recharts';
+import { LayoutDashboard, Video, Users, Clock, UserCircle } from 'lucide-react';
 import './App.css';
 
 const API_URL = "http://127.0.0.1:8000";
 
-// --- Color Helper ---
+// --- Colors ---
 const ZONE_COLORS = {
   'Queue Zone': '#FFD700',   // Gold
   'Staff Zone': '#00FF00',   // Green
@@ -11,10 +16,18 @@ const ZONE_COLORS = {
   'default_table': '#00BFFF', // DeepSkyBlue
 };
 
+const CHART_COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8'];
+
 function App() {
-  // --- State Management ---
-  const [rois, setRois] = useState([]); 
-  const [drawingMode, setDrawingMode] = useState(null); 
+  // --- View State ---
+  const [currentView, setCurrentView] = useState('monitoring'); // 'monitoring' or 'dashboard'
+
+  // --- Dashboard State ---
+  const [dashboardStats, setDashboardStats] = useState(null);
+
+  // --- Monitoring State ---
+  const [rois, setRois] = useState([]);
+  const [drawingMode, setDrawingMode] = useState(null);
   const [currentPolygonPoints, setCurrentPolygonPoints] = useState([]);
   
   const [isDragging, setIsDragging] = useState(false);
@@ -53,9 +66,20 @@ function App() {
       .catch(err => console.error("Error fetching ROIs:", err));
   };
 
-  useEffect(() => { fetchPresets(); }, []);
+  const fetchDashboardStats = () => {
+    fetch(`${API_URL}/dashboard-stats?t=${Date.now()}`)
+      .then(res => res.json())
+      .then(data => setDashboardStats(data))
+      .catch(err => console.error("Error fetching stats:", err));
+  };
 
-  // --- Keyboard Handling ---
+  // Initial Load
+  useEffect(() => { 
+    fetchPresets();
+    fetchDashboardStats();
+  }, []);
+
+  // --- Keyboard Handling (Drawing) ---
   useEffect(() => {
     const handleKey = (e) => {
       if (!drawingMode || drawingMode.type !== 'polygon') return;
@@ -79,22 +103,28 @@ function App() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [drawingMode, currentPolygonPoints, rois]);
 
-  // --- Main Canvas Drawing Logic ---
+  // --- Canvas Drawing Logic ---
   useEffect(() => {
+    // Only draw if we are in the monitoring view
+    if (currentView !== 'monitoring') return;
+
     const canvas = canvasRef.current;
+    if (!canvas) return; // Guard clause in case ref is null
+    
     const ctx = canvas.getContext("2d");
     const displayEl = videoDisplayRef.current;
     if (!displayEl) return;
 
-    // Use intrinsic size or bounding rect, but key is the CSS ensuring tight fit
     const rect = displayEl.getBoundingClientRect();
     canvas.width = rect.width;
     canvas.height = rect.height;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+    // FIX: Stop drawing overlays during analysis so we can see the backend video
     if (isAnalyzing) return; 
 
+    // Draw saved ROIs
     rois.forEach(roi => {
       const color = ZONE_COLORS[roi.name] || ZONE_COLORS.default_table;
       ctx.strokeStyle = color;
@@ -117,6 +147,7 @@ function App() {
       }
     });
 
+    // Draw active polygon
     if (drawingMode?.type === 'polygon' && currentPolygonPoints.length > 0) {
       const color = ZONE_COLORS[drawingMode.name] || '#FFFFFF';
       ctx.strokeStyle = color;
@@ -127,6 +158,7 @@ function App() {
       ctx.stroke();
     }
 
+    // Draw active rectangle
     if (isDragging && currentRectangle) {
       ctx.strokeStyle = ZONE_COLORS.default_table;
       ctx.lineWidth = 1;
@@ -134,9 +166,9 @@ function App() {
       ctx.strokeRect(start[0] * canvas.width, start[1] * canvas.height, (end[0] - start[0]) * canvas.width, (end[1] - start[1]) * canvas.height);
     }
     
-  }, [rois, drawingMode, currentPolygonPoints, isDragging, currentRectangle, previewFrame, liveFrame, isAnalyzing]);
+  }, [rois, drawingMode, currentPolygonPoints, isDragging, currentRectangle, previewFrame, liveFrame, isAnalyzing, currentView]);
 
-  // --- Event Handlers ---
+  // --- Drawing Event Handlers ---
   const getNextTableName = () => {
     const tableNumbers = rois
       .filter(r => r.name.startsWith("Table "))
@@ -203,7 +235,8 @@ function App() {
     setCurrentRectangle(null);
     setDrawingMode(null);
   };
-  
+
+  // --- Controls Handlers ---
   const handleSavePreset = async () => {
     if (!newPresetName) return alert("Please enter a name for the preset.");
     try {
@@ -232,13 +265,13 @@ function App() {
     if (videoRef.current) videoRef.current.src = videoURL;
   };
 
-  // --- RESOLUTION FIX HERE ---
+  // --- RESOLUTION FIX: Capture at 1280px ---
   const captureFrame = () => {
     if (!videoRef.current) return;
     const video = videoRef.current;
     
-    // We force standard width of 1280px to match Backend.
     const targetWidth = 1280;
+    // Calculate aspect ratio to keep height proportional
     const aspectRatio = video.videoHeight / video.videoWidth;
     const targetHeight = targetWidth * aspectRatio;
 
@@ -247,7 +280,6 @@ function App() {
     canvas.height = targetHeight;
     
     const ctx = canvas.getContext("2d");
-    // Draw the video frame scaled to 1280px
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     
     setPreviewFrame(canvas.toDataURL("image/jpeg"));
@@ -260,6 +292,7 @@ function App() {
     fetchRoisForPreset(name);
   };
 
+  // --- Analysis ---
   const handleStartAnalysis = (mode) => {
     if (!selectedFile) return alert("Upload a video first.");
     if (!selectedPreset) return alert("Select an ROI preset first.");
@@ -294,6 +327,8 @@ function App() {
         setSystemMessage("Analysis complete.");
         setIsAnalyzing(false);
         ws.close();
+        // Automatically fetch new stats when a video finishes processing
+        fetchDashboardStats();
       }
     };
 
@@ -301,69 +336,178 @@ function App() {
     ws.onerror = () => { setIsAnalyzing(false); };
   };
 
+  // --- Helper: Format Seconds to "1m 30s" ---
+  const formatSeconds = (totalSeconds) => {
+    if (!totalSeconds) return "0s";
+    const m = Math.floor(totalSeconds / 60);
+    const s = Math.floor(totalSeconds % 60);
+    if (m > 0) return `${m}m ${s}s`;
+    return `${s}s`;
+  };
+
   return (
     <div className="App">
       <video ref={videoRef} style={{ display: "none" }} onLoadedMetadata={captureFrame} onSeeked={captureFrame} />
+      
+      {/* SIDEBAR NAVIGATION */}
       <div className="sidebar">
-        <h2>Controls</h2>
-        <input type="file" accept="video/mp4" onChange={handleVideoUpload} disabled={isAnalyzing} />
-        {selectedFile && !isAnalyzing && (
-          <div className="frame-scrubber">
-            <p>Select Preview Frame</p>
-            <input type="range" min="0" max={videoRef.current?.duration || 10} step="0.5" defaultValue="0" onInput={(e) => videoRef.current.currentTime = e.target.value} />
-          </div>
+        <h2>Menu</h2>
+        <button 
+          className={`nav-btn ${currentView === 'monitoring' ? 'active' : ''}`} 
+          onClick={() => setCurrentView('monitoring')}
+          disabled={isAnalyzing} // Lock nav during analysis
+        >
+          <Video size={18} /> Monitoring
+        </button>
+        <button 
+          className={`nav-btn ${currentView === 'dashboard' ? 'active' : ''}`} 
+          onClick={() => { setCurrentView('dashboard'); fetchDashboardStats(); }}
+          disabled={isAnalyzing}
+        >
+          <LayoutDashboard size={18} /> Dashboard
+        </button>
+
+        <hr />
+        
+        {/* Render Controls ONLY if in Monitoring View */}
+        {currentView === 'monitoring' && (
+          <>
+            <h3>Controls</h3>
+            <input type="file" accept="video/mp4" onChange={handleVideoUpload} disabled={isAnalyzing} />
+            {selectedFile && !isAnalyzing && (
+              <div className="frame-scrubber">
+                <p>Select Preview Frame</p>
+                <input type="range" min="0" max={videoRef.current?.duration || 10} step="0.5" defaultValue="0" onInput={(e) => videoRef.current.currentTime = e.target.value} />
+              </div>
+            )}
+            <hr />
+            <h3>ROI Presets</h3>
+            <select onChange={handlePresetSelect} value={selectedPreset}>
+              <option value="">-- Load a Preset --</option>
+              {presets.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+            <input type="text" placeholder="Enter new preset name..." value={newPresetName} onChange={e => setNewPresetName(e.target.value)} />
+            <button onClick={handleSavePreset} disabled={!newPresetName || rois.length === 0}>Save/Update Preset</button>
+            <hr />
+            <h3>Draw Zones</h3>
+            <div style={{display:'grid', gap:'5px', gridTemplateColumns:'1fr 1fr'}}>
+              <button onClick={() => startPolygonMode("Queue Zone")} disabled={!previewFrame}>Queue</button>
+              <button onClick={() => startPolygonMode("Staff Zone")} disabled={!previewFrame}>Staff</button>
+              <button onClick={() => startPolygonMode("Tables Area")} disabled={!previewFrame}>Area</button>
+              <button onClick={() => startRectangleMode("Table")} disabled={!previewFrame}>+Table</button>
+            </div>
+            <hr />
+            <h3>Analysis</h3>
+            <button onClick={() => handleStartAnalysis("people_actions")} disabled={!selectedFile || !selectedPreset}>FOH Detection</button>
+            <button onClick={() => handleStartAnalysis("tables")} disabled={!selectedFile || !selectedPreset}>Table Detection</button>
+          </>
         )}
-        <hr />
-        <h3>ROI Presets</h3>
-        <select onChange={handlePresetSelect} value={selectedPreset}>
-          <option value="">-- Load a Preset --</option>
-          {presets.map(name => <option key={name} value={name}>{name}</option>)}
-        </select>
-        <input type="text" placeholder="Enter new preset name..." value={newPresetName} onChange={e => setNewPresetName(e.target.value)} />
-        <button onClick={handleSavePreset} disabled={!newPresetName || rois.length === 0}>Save/Update Preset</button>
-        <hr />
-        <h3>Draw Zones</h3>
-        <button onClick={() => startPolygonMode("Queue Zone")} disabled={!previewFrame}>Draw Queue Zone</button>
-        <button onClick={() => startPolygonMode("Staff Zone")} disabled={!previewFrame}>Draw Staff Zone</button>
-        <button onClick={() => startPolygonMode("Tables Area")} disabled={!previewFrame}>Draw Tables Area</button>
-        <button onClick={() => startRectangleMode("Table")} disabled={!previewFrame}>Add Table</button>
-        <hr />
-        <h3>Start Analysis</h3>
-        <button onClick={() => handleStartAnalysis("people_actions")} disabled={!selectedFile || !selectedPreset}>FOH Detection</button>
-        <button onClick={() => handleStartAnalysis("tables")} disabled={!selectedFile || !selectedPreset}>Table Detection</button>
       </div>
 
       <div className="content">
         <header className="app-header"><h1>Restaurant FOH Monitoring System</h1></header>
-        <div className="kpi-container">
-          <div className="kpi-card"><h3>{kpis.queue_count}</h3><p>In Queue</p></div>
-          <div className="kpi-card"><h3>{kpis.occupied_tables}</h3><p>Occupied</p></div>
-          <div className="kpi-card"><h3>{kpis.dirty_tables}</h3><p>Dirty</p></div>
-          <div className="kpi-card"><h3>{kpis.clean_tables}</h3><p>Clean</p></div>
-        </div>
-        <div className="video-display-container">
-          <div className="video-display" ref={videoDisplayRef}>
-            <canvas 
-              ref={canvasRef} 
-              className="roi-canvas" 
-              onClick={handleCanvasClick}
-              onMouseDown={handleMouseDown}
-              onMouseMove={handleMouseMove}
-              onMouseUp={handleMouseUp}
-              onMouseLeave={handleMouseUp} 
-            />
-            {liveFrame ? <img src={liveFrame} alt="Live feed" /> : previewFrame ? <img src={previewFrame} alt="Preview frame" /> : <div className="placeholder">{systemMessage}</div>}
-          </div>
-        </div>
-        {alerts.length > 0 && (
-          <div className="alerts-container">
-            <h3>Live Alerts</h3>
-            {alerts.map(alert => (
-              <div key={alert.id} className="alert-item">
-                <p>{alert.text}</p>
-                <button onClick={() => setAlerts(a => a.filter(al => al.id !== alert.id))} className="dismiss-btn">×</button>
+        
+        {/* VIEW: MONITORING */}
+        {currentView === 'monitoring' && (
+          <>
+            <div className="kpi-container">
+              <div className="kpi-card"><h3>{kpis.queue_count}</h3><p>In Queue</p></div>
+              <div className="kpi-card"><h3>{kpis.occupied_tables}</h3><p>Occupied</p></div>
+              <div className="kpi-card"><h3>{kpis.dirty_tables}</h3><p>Dirty</p></div>
+              <div className="kpi-card"><h3>{kpis.clean_tables}</h3><p>Clean</p></div>
+            </div>
+            <div className="video-display-container">
+              <div className="video-display" ref={videoDisplayRef}>
+                <canvas 
+                  ref={canvasRef} 
+                  className="roi-canvas" 
+                  onClick={handleCanvasClick}
+                  onMouseDown={handleMouseDown}
+                  onMouseMove={handleMouseMove}
+                  onMouseUp={handleMouseUp}
+                  onMouseLeave={handleMouseUp} 
+                />
+                {liveFrame ? <img src={liveFrame} alt="Live feed" /> : previewFrame ? <img src={previewFrame} alt="Preview frame" /> : <div className="placeholder">{systemMessage}</div>}
               </div>
-            ))}
+            </div>
+            {alerts.length > 0 && (
+              <div className="alerts-container">
+                <h3>Live Alerts</h3>
+                {alerts.map(alert => (
+                  <div key={alert.id} className="alert-item">
+                    <p>{alert.text}</p>
+                    <button onClick={() => setAlerts(a => a.filter(al => al.id !== alert.id))} className="dismiss-btn">×</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* VIEW: DASHBOARD */}
+        {currentView === 'dashboard' && dashboardStats && (
+          <div className="dashboard-container fade-in">
+            <div className="stats-grid">
+              {/* Stat Cards */}
+              <div className="stat-card">
+                <div className="icon-wrapper blue"><Clock size={24} /></div>
+                <div>
+                  <h4>Avg Service Time</h4>
+                  <h2>{formatSeconds(dashboardStats.avg_service_time)}</h2>
+                </div>
+              </div>
+              <div className="stat-card">
+                <div className="icon-wrapper green"><Users size={24} /></div>
+                <div>
+                  <h4>Total Customers</h4>
+                  <h2>{dashboardStats.total_customers}</h2>
+                </div>
+              </div>
+            </div>
+
+            <div className="charts-grid">
+              {/* Gender Chart */}
+              <div className="chart-card">
+                <h3><UserCircle size={20} /> Gender Demographics</h3>
+                <ResponsiveContainer width="100%" height={300}>
+                  <PieChart>
+                    <Pie
+                      data={dashboardStats.gender_data}
+                      cx="50%" cy="50%"
+                      innerRadius={60} outerRadius={80}
+                      fill="#8884d8"
+                      paddingAngle={5}
+                      dataKey="value"
+                      label
+                    >
+                      {dashboardStats.gender_data.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Age Chart */}
+              <div className="chart-card">
+                <h3><Users size={20} /> Age Distribution</h3>
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={dashboardStats.age_data}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="name" />
+                    <YAxis allowDecimals={false} />
+                    <Tooltip />
+                    <Bar dataKey="value" fill="#8884d8">
+                      {dashboardStats.age_data.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
           </div>
         )}
       </div>
