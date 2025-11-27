@@ -95,3 +95,8 @@ async def websocket_endpoint(websocket: WebSocket):
         while True: await websocket.receive_text()
     except WebSocketDisconnect:
         manager.disconnect(websocket)
+        
+# --- DASHBOARD STATS ENDPOINT ---
+@app.get("/dashboard-stats")
+async def dashboard_stats():
+    return db_handler.get_dashboard_stats()

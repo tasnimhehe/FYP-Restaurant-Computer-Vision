@@ -140,3 +140,58 @@ def update_customer_demographics(customer_id, gender, age_group):
         print(f"Database error in update_customer_demographics: {e}")
     finally:
         conn.close()
+
+# ... existing imports ...
+
+def get_dashboard_stats():
+    """Aggregates data for the dashboard."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    
+    stats = {
+        "total_customers": 0,
+        "avg_service_time": 0,
+        "gender_data": [],
+        "age_data": []
+    }
+    
+    try:
+        # 1. Total Unique Customers
+        cursor.execute("SELECT COUNT(*) FROM Customer")
+        stats["total_customers"] = cursor.fetchone()[0]
+
+        # 2. Average Service Time (Seconds per Customer)
+        # Logic: Sum of ALL durations / Sum of ALL customers served
+        # 86400 is seconds in a day (Julianday is in days)
+        cursor.execute("""
+            SELECT 
+                SUM((julianday(endTime) - julianday(startTime)) * 86400) as total_duration,
+                SUM(customersServed) as total_served
+            FROM ServiceTimeLog
+        """)
+        row = cursor.fetchone()
+        if row and row['total_duration'] and row['total_served'] and row['total_served'] > 0:
+            avg_seconds = row['total_duration'] / row['total_served']
+            stats["avg_service_time"] = round(avg_seconds) # Return raw seconds
+        else:
+            stats["avg_service_time"] = 0
+
+        # 3. Gender Demographics
+        cursor.execute("SELECT gender, COUNT(*) as count FROM Customer WHERE gender IS NOT NULL GROUP BY gender")
+        rows = cursor.fetchall()
+        for row in rows:
+            stats["gender_data"].append({"name": row["gender"], "value": row["count"]})
+
+        # 4. Age Demographics
+        cursor.execute("SELECT ageGroup, COUNT(*) as count FROM Customer WHERE ageGroup IS NOT NULL GROUP BY ageGroup")
+        rows = cursor.fetchall()
+        for row in rows:
+            stats["age_data"].append({"name": row["ageGroup"], "value": row["count"]})
+
+    except sqlite3.Error as e:
+        print(f"DB Error in get_dashboard_stats: {e}")
+    finally:
+        conn.close()
+    
+    return stats
