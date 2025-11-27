@@ -4,7 +4,6 @@ import json
 import supervision as sv
 from ultralytics import YOLO
 from datetime import datetime
-# IMPORT box as shapely_box to handle rectangle overlap
 from shapely.geometry import Point, Polygon, box as shapely_box 
 from typing import Dict, Optional
 
@@ -12,8 +11,9 @@ import sys
 import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.database import handler as db_handler
-# --- 1. IMPORT DEMOGRAPHICS ---
 from src.perception.demographics import DemographicsAnalyzer
+# --- 1. IMPORT MONEY PROCESSOR ---
+from src.perception.money_logic import MoneyProcessor
 
 # --- CONFIG ---
 ZONE_COLORS = {
@@ -38,14 +38,18 @@ class TableProcessor:
         self.table_zones = table_zones
         self.tables_area_zone = tables_area_zone
         
-        # --- 2. INITIALIZE DEMOGRAPHICS ---
         self.demographics = DemographicsAnalyzer()
+        # --- 2. INITIALIZE MONEY PROCESSOR ---
+        self.money_processor = MoneyProcessor()
         
         self.last_known_table_statuses = {name: "unoccupied_clean" for name in self.table_zones.keys()}
         self.hand_raise_candidates = {} 
 
     async def process_frame(self, annotated_frame, manager):
         kpis = {"occupied_tables": 0, "dirty_tables": 0, "clean_tables": 0}
+
+        # --- 3. RUN MONEY DETECTION ---
+        annotated_frame = await self.money_processor.process_frame(annotated_frame, manager)
 
         # 1. VISUALIZATION - Draw Tables Area
         if self.tables_area_zone:
@@ -150,7 +154,7 @@ class TableProcessor:
             if line2:
                 cv2.putText(annotated_frame, line2, (x_min, text_y_line2), cv2.FONT_HERSHEY_SIMPLEX, font_scale, text_color, thickness)
 
-        # 5. DRAW TRACKED PERSONS WITH IDs & DEMOGRAPHICS (UPDATED)
+        # 5. DRAW TRACKED PERSONS WITH IDs & DEMOGRAPHICS
         if self.tables_area_zone:
             # Filter tracked persons inside the Table Area
             people_in_area = tracked_persons[self.tables_area_zone.trigger(detections=tracked_persons)]
@@ -158,15 +162,12 @@ class TableProcessor:
             for box, tid in zip(people_in_area.xyxy, people_in_area.tracker_id):
                 x1, y1, x2, y2 = map(int, box)
                 
-                # --- 3. RUN ANALYSIS & SAVE TO DB ---
                 demo_data = self.demographics.analyze(annotated_frame, box, tid)
                 
-                # Check for new detections that need saving
                 new_peeps = self.demographics.get_new_detections()
                 for p in new_peeps:
                     db_handler.update_customer_demographics(p['id'], p['gender'], p['age_group'])
 
-                # Format Label
                 gender_short = demo_data['gender'][0].upper() if demo_data['gender'] != "Unknown" else "?"
                 age_short = "?"
                 if demo_data['age_group'] == "Child": age_short = "C"
@@ -174,7 +175,6 @@ class TableProcessor:
                 elif demo_data['age_group'] == "Senior": age_short = "S"
                 
                 demo_label = f"{gender_short}/{age_short}"
-                # ------------------------------------
 
                 cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), (255, 0, 255), 2)
                 cv2.putText(annotated_frame, f"ID:{tid} {demo_label}", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 255), 2)

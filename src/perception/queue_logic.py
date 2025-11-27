@@ -12,6 +12,8 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.database import handler as db_handler
 from src.perception.demographics import DemographicsAnalyzer
+# --- 1. IMPORT MONEY PROCESSOR ---
+from src.perception.money_logic import MoneyProcessor
 
 # --- CONFIG ---
 ZONE_COLORS = {
@@ -48,6 +50,9 @@ class QueueProcessor:
         self.queue_zone = queue_zone
         self.staff_zone = staff_zone
         self.demographics = DemographicsAnalyzer() 
+        # --- 2. INITIALIZE MONEY PROCESSOR ---
+        self.money_processor = MoneyProcessor()
+        
         self.alerted_tracker_ids = set()
         
         # Session State
@@ -56,12 +61,14 @@ class QueueProcessor:
             'start_time': None, 
             'customers_served_set': set()
         }
-        # --- NEW: Cooldown to prevent double logging ---
         self.session_cooldown_start = None 
 
     async def process_frame(self, annotated_frame, manager):
         kpis = {"queue_count": 0}
         
+        # --- 3. RUN MONEY DETECTION (Run first so boxes are drawn "under" text overlays) ---
+        annotated_frame = await self.money_processor.process_frame(annotated_frame, manager)
+
         # 1. VISUALIZATION
         if self.queue_zone:
             annotated_frame = sv.draw_polygon(annotated_frame, self.queue_zone.polygon, ZONE_COLORS["Queue Zone"], thickness=2)
@@ -80,7 +87,7 @@ class QueueProcessor:
         if not self.queue_zone:
             return annotated_frame, kpis
 
-        # 2. DETECT
+        # 2. DETECT PEOPLE
         person_class_id = list(self.model.model.names.keys())[list(self.model.model.names.values()).index('person')]
         results = self.model.predict(annotated_frame, classes=[person_class_id], verbose=False)[0]
         detections = sv.Detections.from_ultralytics(results)
@@ -126,31 +133,24 @@ class QueueProcessor:
 
         # DURING SESSION
         if self.service_session['active']:
-            # Track customers who appeared during this session
             for tid in dz.tracker_id:
                 self.service_session['customers_served_set'].add(tid)
                 
-            # END SESSION LOGIC (With Debounce)
             if kpis["queue_count"] == 0:
-                # If queue is empty, start cooldown timer if not started
                 if self.session_cooldown_start is None:
                     self.session_cooldown_start = datetime.now()
                 else:
-                    # Check if 3 seconds have passed since queue became empty
                     elapsed = (datetime.now() - self.session_cooldown_start).total_seconds()
                     if elapsed > 1:
-                        # IT IS TRULY FINISHED. LOG IT.
                         if len(self.service_session['customers_served_set']) > 0:
                             db_handler.log_service_time(
                                 self.service_session['start_time'].strftime("%Y-%m-%d %H:%M:%S"),
                                 datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                                 len(self.service_session['customers_served_set'])
                             )
-                        # Reset
                         self.service_session = {'active': False, 'start_time': None, 'customers_served_set': set()}
                         self.session_cooldown_start = None
             else:
-                # If queue count > 0, cancel any pending cooldown
                 self.session_cooldown_start = None
 
         # 6. DRAW PERSONS
