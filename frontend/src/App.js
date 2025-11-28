@@ -3,7 +3,10 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
   PieChart, Pie, Cell 
 } from 'recharts';
-import { LayoutDashboard, Video, Users, Clock, UserCircle } from 'lucide-react';
+import { 
+  LayoutDashboard, Video, Users, Clock, UserCircle, 
+  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw 
+} from 'lucide-react';
 import './App.css';
 
 const API_URL = "http://127.0.0.1:8000";
@@ -19,8 +22,13 @@ const ZONE_COLORS = {
 const CHART_COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8'];
 
 function App() {
+  // --- UX/Accessibility State ---
+  const [darkMode, setDarkMode] = useState(false);
+  const [highContrast, setHighContrast] = useState(false); 
+  const [textZoom, setTextZoom] = useState(100); // Percentage
+
   // --- View State ---
-  const [currentView, setCurrentView] = useState('monitoring'); // 'monitoring' or 'dashboard'
+  const [currentView, setCurrentView] = useState('monitoring'); 
 
   // --- Dashboard State ---
   const [dashboardStats, setDashboardStats] = useState(null);
@@ -29,10 +37,8 @@ function App() {
   const [rois, setRois] = useState([]);
   const [drawingMode, setDrawingMode] = useState(null);
   const [currentPolygonPoints, setCurrentPolygonPoints] = useState([]);
-  
   const [isDragging, setIsDragging] = useState(false);
   const [currentRectangle, setCurrentRectangle] = useState(null); 
-
   const [kpis, setKpis] = useState({ queue_count: 0, occupied_tables: 0, dirty_tables: 0, clean_tables: 0 });
   const [alerts, setAlerts] = useState([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -105,11 +111,10 @@ function App() {
 
   // --- Canvas Drawing Logic ---
   useEffect(() => {
-    // Only draw if we are in the monitoring view
     if (currentView !== 'monitoring') return;
 
     const canvas = canvasRef.current;
-    if (!canvas) return; // Guard clause in case ref is null
+    if (!canvas) return; 
     
     const ctx = canvas.getContext("2d");
     const displayEl = videoDisplayRef.current;
@@ -121,10 +126,8 @@ function App() {
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // FIX: Stop drawing overlays during analysis so we can see the backend video
     if (isAnalyzing) return; 
 
-    // Draw saved ROIs
     rois.forEach(roi => {
       const color = ZONE_COLORS[roi.name] || ZONE_COLORS.default_table;
       ctx.strokeStyle = color;
@@ -147,7 +150,6 @@ function App() {
       }
     });
 
-    // Draw active polygon
     if (drawingMode?.type === 'polygon' && currentPolygonPoints.length > 0) {
       const color = ZONE_COLORS[drawingMode.name] || '#FFFFFF';
       ctx.strokeStyle = color;
@@ -158,7 +160,6 @@ function App() {
       ctx.stroke();
     }
 
-    // Draw active rectangle
     if (isDragging && currentRectangle) {
       ctx.strokeStyle = ZONE_COLORS.default_table;
       ctx.lineWidth = 1;
@@ -168,7 +169,7 @@ function App() {
     
   }, [rois, drawingMode, currentPolygonPoints, isDragging, currentRectangle, previewFrame, liveFrame, isAnalyzing, currentView]);
 
-  // --- Drawing Event Handlers ---
+  // --- Handlers ---
   const getNextTableName = () => {
     const tableNumbers = rois
       .filter(r => r.name.startsWith("Table "))
@@ -236,7 +237,6 @@ function App() {
     setDrawingMode(null);
   };
 
-  // --- Controls Handlers ---
   const handleSavePreset = async () => {
     if (!newPresetName) return alert("Please enter a name for the preset.");
     try {
@@ -265,13 +265,11 @@ function App() {
     if (videoRef.current) videoRef.current.src = videoURL;
   };
 
-  // --- RESOLUTION FIX: Capture at 1280px ---
   const captureFrame = () => {
     if (!videoRef.current) return;
     const video = videoRef.current;
     
     const targetWidth = 1280;
-    // Calculate aspect ratio to keep height proportional
     const aspectRatio = video.videoHeight / video.videoWidth;
     const targetHeight = targetWidth * aspectRatio;
 
@@ -292,7 +290,6 @@ function App() {
     fetchRoisForPreset(name);
   };
 
-  // --- Analysis ---
   const handleStartAnalysis = (mode) => {
     if (!selectedFile) return alert("Upload a video first.");
     if (!selectedPreset) return alert("Select an ROI preset first.");
@@ -327,7 +324,6 @@ function App() {
         setSystemMessage("Analysis complete.");
         setIsAnalyzing(false);
         ws.close();
-        // Automatically fetch new stats when a video finishes processing
         fetchDashboardStats();
       }
     };
@@ -336,7 +332,6 @@ function App() {
     ws.onerror = () => { setIsAnalyzing(false); };
   };
 
-  // --- Helper: Format Seconds to "1m 30s" ---
   const formatSeconds = (totalSeconds) => {
     if (!totalSeconds) return "0s";
     const m = Math.floor(totalSeconds / 60);
@@ -345,17 +340,23 @@ function App() {
     return `${s}s`;
   };
 
+  // --- RENDER ---
   return (
-    <div className="App">
+    <div 
+      className={`App ${darkMode ? 'dark-mode' : ''}`} 
+      style={{ 
+        filter: highContrast ? 'grayscale(100%) contrast(120%)' : 'none',
+        fontSize: `${textZoom}%` 
+      }}
+    >
       <video ref={videoRef} style={{ display: "none" }} onLoadedMetadata={captureFrame} onSeeked={captureFrame} />
       
-      {/* SIDEBAR NAVIGATION */}
       <div className="sidebar">
         <h2>Menu</h2>
         <button 
           className={`nav-btn ${currentView === 'monitoring' ? 'active' : ''}`} 
           onClick={() => setCurrentView('monitoring')}
-          disabled={isAnalyzing} // Lock nav during analysis
+          disabled={isAnalyzing}
         >
           <Video size={18} /> Monitoring
         </button>
@@ -369,15 +370,41 @@ function App() {
 
         <hr />
         
-        {/* Render Controls ONLY if in Monitoring View */}
+        {/* --- UX CONTROLS (FIXED LOGIC) --- */}
+        <h3>Accessibility</h3>
+        <div className="ux-controls">
+          <button onClick={() => setDarkMode(!darkMode)} title="Toggle Dark Mode">
+            {darkMode ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <button onClick={() => setHighContrast(!highContrast)} title="B&W Mode">
+            {highContrast ? <Eye size={18} /> : <EyeOff size={18} />}
+          </button>
+          
+          {/* FIX 1: Set FIXED values (120% max) instead of incrementing */}
+          <button onClick={() => setTextZoom(120)} title="Large Text">
+            <ZoomIn size={18} />
+          </button>
+          
+          {/* FIX 1: Set FIXED values (85% min) instead of decrementing */}
+          <button onClick={() => setTextZoom(85)} title="Small Text">
+            <ZoomOut size={18} />
+          </button>
+          
+          <button onClick={() => setTextZoom(100)} title="Reset Text">
+            <RotateCcw size={18} />
+          </button>
+        </div>
+        <hr />
+
+        {/* MONITORING CONTROLS */}
         {currentView === 'monitoring' && (
           <>
             <h3>Controls</h3>
             <input type="file" accept="video/mp4" onChange={handleVideoUpload} disabled={isAnalyzing} />
             {selectedFile && !isAnalyzing && (
               <div className="frame-scrubber">
-                <p>Select Preview Frame</p>
-                <input type="range" min="0" max={videoRef.current?.duration || 10} step="0.5" defaultValue="0" onInput={(e) => videoRef.current.currentTime = e.target.value} />
+                <p>Select Preview</p>
+                <input style={{width: '100%'}} type="range" min="0" max={videoRef.current?.duration || 10} step="0.5" defaultValue="0" onInput={(e) => videoRef.current.currentTime = e.target.value} />
               </div>
             )}
             <hr />
@@ -386,14 +413,17 @@ function App() {
               <option value="">-- Load a Preset --</option>
               {presets.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
-            <input type="text" placeholder="Enter new preset name..." value={newPresetName} onChange={e => setNewPresetName(e.target.value)} />
-            <button onClick={handleSavePreset} disabled={!newPresetName || rois.length === 0}>Save/Update Preset</button>
+            <input type="text" placeholder="New preset name..." value={newPresetName} onChange={e => setNewPresetName(e.target.value)} />
+            <button onClick={handleSavePreset} disabled={!newPresetName || rois.length === 0}>Save Preset</button>
             <hr />
             <h3>Draw Zones</h3>
             <div style={{display:'grid', gap:'5px', gridTemplateColumns:'1fr 1fr'}}>
               <button onClick={() => startPolygonMode("Queue Zone")} disabled={!previewFrame}>Queue</button>
               <button onClick={() => startPolygonMode("Staff Zone")} disabled={!previewFrame}>Staff</button>
-              <button onClick={() => startPolygonMode("Tables Area")} disabled={!previewFrame}>Area</button>
+              
+              {/* FIX 5: Renamed 'Area' to 'Table Area' */}
+              <button onClick={() => startPolygonMode("Tables Area")} disabled={!previewFrame}>Table Area</button>
+              
               <button onClick={() => startRectangleMode("Table")} disabled={!previewFrame}>+Table</button>
             </div>
             <hr />
@@ -448,7 +478,6 @@ function App() {
         {currentView === 'dashboard' && dashboardStats && (
           <div className="dashboard-container fade-in">
             <div className="stats-grid">
-              {/* Stat Cards */}
               <div className="stat-card">
                 <div className="icon-wrapper blue"><Clock size={24} /></div>
                 <div>
@@ -466,7 +495,6 @@ function App() {
             </div>
 
             <div className="charts-grid">
-              {/* Gender Chart */}
               <div className="chart-card">
                 <h3><UserCircle size={20} /> Gender Demographics</h3>
                 <ResponsiveContainer width="100%" height={300}>
@@ -490,7 +518,6 @@ function App() {
                 </ResponsiveContainer>
               </div>
 
-              {/* Age Chart */}
               <div className="chart-card">
                 <h3><Users size={20} /> Age Distribution</h3>
                 <ResponsiveContainer width="100%" height={300}>

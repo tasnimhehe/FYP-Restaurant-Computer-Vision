@@ -1,13 +1,35 @@
 /* src/App.css */
 
-/* --- Base Styles --- */
+/* --- CSS Variables --- */
+:root {
+  --bg-color: #f0f2f5;
+  --sidebar-bg: #ffffff;
+  --text-color: #333;
+  --border-color: #e5e5e7;
+  --card-bg: #ffffff;
+  --accent-blue: #007aff;
+  --icon-hover: #f5f5f7;
+}
+
+/* Revert to Standard Dark Mode (Grey) */
+.dark-mode {
+  --bg-color: #121212;
+  --sidebar-bg: #1e1e1e;
+  --text-color: #e0e0e0;
+  --border-color: #333;
+  --card-bg: #2c2c2c;
+  --accent-blue: #4a90e2;
+  --icon-hover: #333;
+}
+
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
     'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
-  background-color: #f0f2f5;
-  color: #333;
+  background-color: var(--bg-color);
+  color: var(--text-color);
   overflow: hidden; 
+  transition: background-color 0.3s, color 0.3s;
 }
 
 .App {
@@ -16,36 +38,38 @@ body {
   width: 100vw;
 }
 
+/* FIX 2: Tighter margins to save space in sidebar */
 hr {
   border: none;
-  border-top: 1px solid #e5e5e7;
-  margin: 15px 0;
+  border-top: 1px solid var(--border-color);
+  margin: 10px 0; 
 }
 
 /* --- Sidebar --- */
 .sidebar {
-  width: 300px;
+  width: 350px; 
   flex-shrink: 0; 
-  background-color: #ffffff;
-  padding: 20px;
+  background-color: var(--sidebar-bg);
+  padding: 15px; /* Reduced Padding */
   box-shadow: 2px 0 5px rgba(0,0,0,0.1);
   display: flex;
   flex-direction: column;
-  gap: 15px;
-  overflow-y: auto; 
+  gap: 10px; /* Reduced Gap */
+  overflow-y: hidden; /* FIX 3: Intact (No scroll) */
+  transition: background-color 0.3s;
 }
 
 .sidebar h2, .sidebar h3 {
   margin: 0;
-  color: #1d1d1f;
-  border-bottom: 1px solid #e5e5e7;
-  padding-bottom: 10px;
+  color: var(--text-color);
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 5px;
 }
 
 .sidebar button {
   padding: 10px 15px;
   border: none;
-  background-color: #007aff;
+  background-color: var(--accent-blue);
   color: white;
   border-radius: 8px;
   cursor: pointer;
@@ -55,7 +79,7 @@ hr {
 }
 
 .sidebar button:hover:not(:disabled) {
-  background-color: #0056b3;
+  filter: brightness(1.1);
 }
 
 .sidebar button:disabled {
@@ -69,19 +93,61 @@ hr {
   box-sizing: border-box;
   border: 1px solid #ccc;
   border-radius: 4px;
+  background-color: var(--card-bg);
+  color: var(--text-color);
 }
 
+.frame-scrubber { width: 100%; }
+.frame-scrubber input[type="range"] {
+  width: 100% !important; 
+  box-sizing: border-box;
+}
 .frame-scrubber p {
   margin: 0 0 5px 0;
   font-size: 14px;
   color: #86868b;
 }
 
-.frame-scrubber input[type="range"] {
-  width: 100%;
+.ux-controls {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
 }
 
-/* --- Main Content Area --- */
+.ux-controls button {
+  padding: 8px;
+  background-color: transparent;
+  color: var(--text-color);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+}
+
+.ux-controls button:hover { background-color: var(--icon-hover); }
+
+.nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 5px;
+  background-color: transparent !important;
+  color: var(--text-color) !important;
+  border: 1px solid transparent;
+  width: 100%;
+  text-align: left;
+}
+
+.nav-btn:hover:not(:disabled) {
+  background-color: var(--icon-hover) !important;
+  color: var(--accent-blue) !important;
+}
+
+.nav-btn.active {
+  background-color: var(--icon-hover) !important;
+  color: var(--accent-blue) !important;
+  border: 1px solid var(--accent-blue);
+  font-weight: 600;
+}
+
 .content {
   flex-grow: 1;
   padding: 20px;
@@ -90,13 +156,21 @@ hr {
   overflow: hidden; 
 }
 
-.app-header h1 {
-  text-align: center;
-  margin: 0 0 20px 0;
-  font-size: 28px;
-  flex-shrink: 0; 
+/* FIX 4: Header Title is ALWAYS Black, no white block */
+.app-header {
+  padding: 10px;
+  margin-bottom: 20px;
 }
 
+.app-header h1 {
+  text-align: center;
+  margin: 0;
+  font-size: 28px;
+  flex-shrink: 0; 
+  color: #000000 !important; /* Forces Black */
+}
+
+/* --- KPI Cards --- */
 .kpi-container {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -106,28 +180,26 @@ hr {
 }
 
 .kpi-card {
-  background-color: #ffffff;
+  background-color: var(--card-bg);
   padding: 20px;
   border-radius: 12px;
   box-shadow: 0 2px 4px rgba(0,0,0,0.05);
   text-align: center;
+  transition: background-color 0.3s;
 }
-.kpi-card h3 { margin: 0; font-size: 36px; }
+.kpi-card h3 { margin: 0; font-size: 36px; color: var(--text-color); }
 .kpi-card p { margin: 5px 0 0 0; color: #86868b; }
 
-/* --- Video Display Section (THE FIX) --- */
 .video-display-container {
   flex-grow: 1; 
   min-height: 0;
   display: flex;
   justify-content: center;
   align-items: center;
-  background-color: #000; /* Dark background to see the video clearly */
+  background-color: #000; 
 }
 
 .video-display {
-  /* Change from relative/block to inline-block/fit-content */
-  /* This ensures the div wraps TIGHTLY around the image, eliminating "black bars" */
   position: relative;
   display: inline-block;
   line-height: 0; 
@@ -139,7 +211,6 @@ hr {
   display: block;
   max-width: 100%;
   max-height: 100%;
-  /* Removed object-fit: contain because we want natural size behavior inside the wrapper */
   border-radius: 4px;
 }
 
@@ -159,7 +230,7 @@ hr {
   align-items: center;
   color: #86868b;
   font-size: 18px;
-  background-color: #f0f2f5;
+  background-color: var(--bg-color);
   border-radius: 12px;
   width: 1280px; 
   height: 720px;
@@ -167,83 +238,6 @@ hr {
   aspect-ratio: 16 / 9;
 }
 
-/* --- Alerts Section --- */
-.alerts-container {
-  margin-top: 15px;
-  padding: 15px;
-  background-color: #fffbe6;
-  border: 1px solid #ffe58f;
-  border-radius: 8px;
-  max-height: 150px;
-  overflow-y: auto;
-  flex-shrink: 0;
-}
-
-.alerts-container h3 {
-  margin-top: 0;
-  margin-bottom: 10px;
-  color: #d46b08;
-  border-bottom: 1px solid #ffe58f;
-  padding-bottom: 5px;
-}
-
-.alert-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px;
-  background-color: #fff1b8;
-  border-radius: 4px;
-  margin-bottom: 5px;
-}
-
-.alert-item p {
-  margin: 0;
-  color: #d48806;
-  font-weight: 500;
-}
-
-.dismiss-btn {
-  background: transparent !important; 
-  border: none !important;
-  color: #d46b08 !important;
-  font-size: 24px !important;
-  font-weight: bold;
-  cursor: pointer;
-  padding: 0 8px !important;
-  line-height: 1;
-  width: auto !important; 
-}
-
-/* --- Navigation --- */
-.nav-btn {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 5px;
-  background-color: transparent;
-  color: #333;
-  border: 1px solid transparent;
-}
-
-.nav-btn:hover:not(:disabled) {
-  background-color: #f5f5f7;
-  color: #007aff;
-}
-
-.nav-btn.active {
-  background-color: #e8f2ff;
-  color: #007aff;
-  border: 1px solid #cce4ff;
-  font-weight: 600;
-}
-
-.nav-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* --- Dashboard Styles --- */
 .dashboard-container {
   padding: 20px;
   height: 100%;
@@ -258,37 +252,19 @@ hr {
 }
 
 .stat-card {
-  background: white;
+  background: var(--card-bg);
   padding: 20px;
   border-radius: 16px;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
   display: flex;
   align-items: center;
   gap: 20px;
-  transition: transform 0.2s;
+  transition: transform 0.2s, background-color 0.3s;
 }
 
-.stat-card:hover {
-  transform: translateY(-2px);
-}
-
-.stat-card h4 {
-  margin: 0;
-  color: #86868b;
-  font-size: 14px;
-}
-
-.stat-card h2 {
-  margin: 5px 0 0 0;
-  font-size: 32px;
-  color: #1d1d1f;
-}
-
-.stat-card .unit {
-  font-size: 16px;
-  color: #86868b;
-  font-weight: normal;
-}
+.stat-card:hover { transform: translateY(-2px); }
+.stat-card h4 { margin: 0; color: #86868b; font-size: 14px; }
+.stat-card h2 { margin: 5px 0 0 0; font-size: 32px; color: var(--text-color); }
 
 .icon-wrapper {
   width: 50px;
@@ -298,7 +274,6 @@ hr {
   align-items: center;
   justify-content: center;
 }
-
 .icon-wrapper.blue { background-color: #e8f2ff; color: #007aff; }
 .icon-wrapper.green { background-color: #e6fffa; color: #00c49f; }
 
@@ -309,10 +284,11 @@ hr {
 }
 
 .chart-card {
-  background: white;
+  background: var(--card-bg);
   padding: 25px;
   border-radius: 16px;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+  transition: background-color 0.3s;
 }
 
 .chart-card h3 {
@@ -322,15 +298,22 @@ hr {
   margin-top: 0;
   margin-bottom: 20px;
   font-size: 18px;
-  color: #333;
+  color: var(--text-color);
 }
 
-/* --- Animations --- */
-.fade-in {
-  animation: fadeIn 0.5s ease-in-out;
-}
-
+.fade-in { animation: fadeIn 0.5s ease-in-out; }
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+.alerts-container {
+  margin-top: 15px;
+  padding: 15px;
+  background-color: #fffbe6;
+  border: 1px solid #ffe58f;
+  border-radius: 8px;
+  max-height: 150px;
+  overflow-y: auto;
+  flex-shrink: 0;
 }

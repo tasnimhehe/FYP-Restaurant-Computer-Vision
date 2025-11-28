@@ -168,13 +168,10 @@ class TableProcessor:
                 for p in new_peeps:
                     db_handler.update_customer_demographics(p['id'], p['gender'], p['age_group'])
 
-                gender_short = demo_data['gender'][0].upper() if demo_data['gender'] != "Unknown" else "?"
-                age_short = "?"
-                if demo_data['age_group'] == "Child": age_short = "C"
-                elif demo_data['age_group'] == "Adult": age_short = "A"
-                elif demo_data['age_group'] == "Senior": age_short = "S"
+                gender_full = demo_data['gender']
+                age_full = demo_data['age_group']
                 
-                demo_label = f"{gender_short}/{age_short}"
+                demo_label = f"{gender_full}/{age_full}"
 
                 cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), (255, 0, 255), 2)
                 cv2.putText(annotated_frame, f"ID:{tid} {demo_label}", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 255), 2)
