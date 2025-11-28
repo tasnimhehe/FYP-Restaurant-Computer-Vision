@@ -100,3 +100,9 @@ async def websocket_endpoint(websocket: WebSocket):
 @app.get("/dashboard-stats")
 async def dashboard_stats():
     return db_handler.get_dashboard_stats()
+
+# --- RESET DATA ENDPOINT ---
+@app.post("/reset-data")
+async def reset_data():
+    db_handler.reset_analytics_data()
+    return {"status": "success", "message": "All analytics data has been cleared."}

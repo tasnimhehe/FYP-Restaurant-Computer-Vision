@@ -195,3 +195,21 @@ def get_dashboard_stats():
         conn.close()
     
     return stats
+
+
+def reset_analytics_data():
+    """Wipes all analytics data from the database."""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    try:
+        # Delete data but keep tables
+        cursor.execute("DELETE FROM Customer")
+        cursor.execute("DELETE FROM ServiceTimeLog")
+        cursor.execute("DELETE FROM AlertLog")
+        cursor.execute("DELETE FROM EventLog")
+        conn.commit()
+        print("Database analytics flushed.")
+    except sqlite3.Error as e:
+        print(f"Error resetting database: {e}")
+    finally:
+        conn.close()
