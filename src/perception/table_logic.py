@@ -12,7 +12,6 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.database import handler as db_handler
 from src.perception.demographics import DemographicsAnalyzer
-# --- 1. IMPORT MONEY PROCESSOR ---
 from src.perception.money_logic import MoneyProcessor
 
 # --- CONFIG ---
@@ -27,7 +26,7 @@ TABLE_STATUS_MODEL_PATH = 'src/perception/tablestatus.pt'
 PERSON_MODEL_PATH = 'yolov8n.pt'
 
 class TableProcessor:
-    def __init__(self, video_fps, table_zones: Dict[str, sv.PolygonZone], tables_area_zone: Optional[sv.PolygonZone]):
+    def __init__(self, video_fps, table_zones: Dict[str, sv.PolygonZone], tables_area_zone: Optional[sv.PolygonZone], session_id: str):
         print("Loading Table Processor Models...")
         self.custom_model = YOLO(CUSTOM_MODEL_PATH)
         self.table_status_model = YOLO(TABLE_STATUS_MODEL_PATH)
@@ -37,9 +36,9 @@ class TableProcessor:
 
         self.table_zones = table_zones
         self.tables_area_zone = tables_area_zone
+        self.session_id = session_id # Store session ID
         
         self.demographics = DemographicsAnalyzer()
-        # --- 2. INITIALIZE MONEY PROCESSOR ---
         self.money_processor = MoneyProcessor()
         
         self.last_known_table_statuses = {name: "unoccupied_clean" for name in self.table_zones.keys()}
@@ -48,10 +47,10 @@ class TableProcessor:
     async def process_frame(self, annotated_frame, manager):
         kpis = {"occupied_tables": 0, "dirty_tables": 0, "clean_tables": 0}
 
-        # --- 3. RUN MONEY DETECTION ---
+        # 1. RUN MONEY DETECTION
         annotated_frame = await self.money_processor.process_frame(annotated_frame, manager)
 
-        # 1. VISUALIZATION - Draw Tables Area
+        # 2. VISUALIZATION
         if self.tables_area_zone:
             annotated_frame = sv.draw_polygon(annotated_frame, self.tables_area_zone.polygon, ZONE_COLORS["tables_area"], thickness=2)
             x_min = int(np.min(self.tables_area_zone.polygon[:, 0]))
@@ -60,7 +59,7 @@ class TableProcessor:
             cv2.putText(annotated_frame, "Tables Area", (x_min, text_y), 
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 165, 255), 2)
 
-        # 2. RUN MODELS
+        # 3. RUN MODELS
         table_results = self.table_status_model.predict(annotated_frame, verbose=False)[0]
         table_surface_detections = sv.Detections.from_ultralytics(table_results)
 
@@ -78,15 +77,14 @@ class TableProcessor:
             res = self.custom_model.predict(annotated_frame, classes=[hand_id], verbose=False)[0]
             hand_detections = sv.Detections.from_ultralytics(res)
 
-        # 3. PROCESS INDIVIDUAL TABLES
+        # 4. PROCESS INDIVIDUAL TABLES
         current_statuses = {}
         for name, zone in self.table_zones.items():
             status = "unoccupied_clean"
             
-            # Intersection Logic
+            # Overlap Logic
             table_poly_shapely = Polygon(zone.polygon)
             is_occupied_by_person = False
-            
             for box in tracked_persons.xyxy:
                 x1, y1, x2, y2 = map(int, box)
                 person_box_shapely = shapely_box(x1, y1, x2, y2)
@@ -108,7 +106,7 @@ class TableProcessor:
             current_statuses[name] = status
             self.last_known_table_statuses[name] = status
 
-        # 4. DRAW INDIVIDUAL TABLES
+        # 5. DRAW INDIVIDUAL TABLES (Text Stacking)
         for name, status in current_statuses.items():
             if status == 'occupied': kpis['occupied_tables'] += 1
             elif status == 'unoccupied_dirty': kpis['dirty_tables'] += 1
@@ -116,15 +114,12 @@ class TableProcessor:
 
             zone_obj = self.table_zones[name]
             color = ZONE_COLORS.get(status, sv.Color(255, 255, 255))
-            
             annotated_frame = sv.draw_polygon(annotated_frame, zone_obj.polygon, color, thickness=2)
-            
             x_min = int(np.min(zone_obj.polygon[:, 0]))
             y_min = int(np.min(zone_obj.polygon[:, 1]))
             
             line1 = ""
             line2 = ""
-            
             if status == 'occupied':
                 line1 = f"{name} occupied"
                 text_y_line1 = y_min - 10
@@ -145,7 +140,6 @@ class TableProcessor:
             font_scale = 0.5
             thickness = 1
             text_color = (255, 255, 255) 
-
             if text_y_line1 < 15: 
                 text_y_line1 = y_min + 20
                 if line2: text_y_line2 = y_min + 35
@@ -154,9 +148,8 @@ class TableProcessor:
             if line2:
                 cv2.putText(annotated_frame, line2, (x_min, text_y_line2), cv2.FONT_HERSHEY_SIMPLEX, font_scale, text_color, thickness)
 
-        # 5. DRAW TRACKED PERSONS WITH IDs & DEMOGRAPHICS
+        # 6. DRAW TRACKED PERSONS WITH IDs & DEMOGRAPHICS (Full Labels)
         if self.tables_area_zone:
-            # Filter tracked persons inside the Table Area
             people_in_area = tracked_persons[self.tables_area_zone.trigger(detections=tracked_persons)]
             
             for box, tid in zip(people_in_area.xyxy, people_in_area.tracker_id):
@@ -166,17 +159,19 @@ class TableProcessor:
                 
                 new_peeps = self.demographics.get_new_detections()
                 for p in new_peeps:
-                    db_handler.update_customer_demographics(p['id'], p['gender'], p['age_group'])
+                    # ACCUMULATION: Use Session ID + Tracker ID
+                    unique_db_id = f"{self.session_id}_{p['id']}"
+                    db_handler.update_customer_demographics(unique_db_id, p['gender'], p['age_group'])
 
+                # Full Labels
                 gender_full = demo_data['gender']
                 age_full = demo_data['age_group']
-                
                 demo_label = f"{gender_full}/{age_full}"
 
                 cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), (255, 0, 255), 2)
                 cv2.putText(annotated_frame, f"ID:{tid} {demo_label}", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 255), 2)
 
-        # 6. HAND RAISES
+        # 7. HAND RAISES
         for box in hand_detections.xyxy:
             hx1, hy1, hx2, hy2 = map(int, box)
             center = Point((hx1 + hx2)/2, (hy1 + hy2)/2)

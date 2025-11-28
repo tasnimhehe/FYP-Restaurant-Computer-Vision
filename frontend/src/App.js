@@ -5,7 +5,7 @@ import {
 } from 'recharts';
 import { 
   LayoutDashboard, Video, Users, Clock, UserCircle, 
-  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw 
+  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw, Trash2 
 } from 'lucide-react';
 import './App.css';
 
@@ -340,6 +340,17 @@ function App() {
     return `${s}s`;
   };
 
+  const handleResetData = async () => {
+    if (!window.confirm("Are you sure? This will delete ALL customer history and stats.")) return;
+    try {
+      await fetch(`${API_URL}/reset-data`, { method: "POST" });
+      alert("Database Reset.");
+      fetchDashboardStats(); // Refresh to show 0
+    } catch (err) {
+      alert("Error resetting data.");
+    }
+  };
+
   // --- RENDER ---
   return (
     <div 
@@ -392,6 +403,10 @@ function App() {
           
           <button onClick={() => setTextZoom(100)} title="Reset Text">
             <RotateCcw size={18} />
+          </button>
+
+          <button onClick={handleResetData} title="Reset All Data" style={{color: '#ff4d4f', borderColor: '#ff4d4f'}}>
+            <Trash2 size={18} />
           </button>
         </div>
         <hr />

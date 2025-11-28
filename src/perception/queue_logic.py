@@ -12,7 +12,6 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.database import handler as db_handler
 from src.perception.demographics import DemographicsAnalyzer
-# --- 1. IMPORT MONEY PROCESSOR ---
 from src.perception.money_logic import MoneyProcessor
 
 # --- CONFIG ---
@@ -42,20 +41,19 @@ class FPSBasedTimer:
         return np.array(times)
 
 class QueueProcessor:
-    def __init__(self, video_fps, queue_zone: Optional[sv.PolygonZone], staff_zone: Optional[sv.PolygonZone]):
+    def __init__(self, video_fps, queue_zone: Optional[sv.PolygonZone], staff_zone: Optional[sv.PolygonZone], session_id: str):
         print("Loading Queue Processor Models...")
         self.model = YOLO(PERSON_MODEL_PATH)
         self.tracker = sv.ByteTrack(frame_rate=video_fps)
         self.fps_timer = FPSBasedTimer(fps=video_fps)
         self.queue_zone = queue_zone
         self.staff_zone = staff_zone
+        self.session_id = session_id # Store session ID
+        
         self.demographics = DemographicsAnalyzer() 
-        # --- 2. INITIALIZE MONEY PROCESSOR ---
         self.money_processor = MoneyProcessor()
         
         self.alerted_tracker_ids = set()
-        
-        # Session State
         self.service_session = {
             'active': False, 
             'start_time': None, 
@@ -66,10 +64,10 @@ class QueueProcessor:
     async def process_frame(self, annotated_frame, manager):
         kpis = {"queue_count": 0}
         
-        # --- 3. RUN MONEY DETECTION (Run first so boxes are drawn "under" text overlays) ---
+        # 1. RUN MONEY DETECTION
         annotated_frame = await self.money_processor.process_frame(annotated_frame, manager)
 
-        # 1. VISUALIZATION
+        # 2. VISUALIZATION
         if self.queue_zone:
             annotated_frame = sv.draw_polygon(annotated_frame, self.queue_zone.polygon, ZONE_COLORS["Queue Zone"], thickness=2)
             x_min = int(np.min(self.queue_zone.polygon[:, 0]))
@@ -87,19 +85,19 @@ class QueueProcessor:
         if not self.queue_zone:
             return annotated_frame, kpis
 
-        # 2. DETECT PEOPLE
+        # 3. DETECT PEOPLE
         person_class_id = list(self.model.model.names.keys())[list(self.model.model.names.values()).index('person')]
         results = self.model.predict(annotated_frame, classes=[person_class_id], verbose=False)[0]
         detections = sv.Detections.from_ultralytics(results)
         detections = detections[detections.confidence > 0.5]
         tracked = self.tracker.update_with_detections(detections)
 
-        # 3. QUEUE LOGIC
+        # 4. QUEUE LOGIC
         mask = self.queue_zone.trigger(detections=tracked)
         dz = tracked[mask]
         kpis["queue_count"] = len(dz)
 
-        # 4. WAIT TIME LOGIC
+        # 5. WAIT TIME LOGIC
         times = self.fps_timer.tick(dz)
         for i, tid in enumerate(dz.tracker_id):
             wait_time = times[i]
@@ -113,7 +111,7 @@ class QueueProcessor:
             x1, y1, _, _ = map(int, box)
             cv2.putText(annotated_frame, f"{int(wait_time)}s", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255) if wait_time > 30 else (255, 255, 255), 2)
 
-        # 5. STAFF LOGIC (SESSION MANAGEMENT)
+        # 6. SESSION LOGIC
         staff_present = False
         if self.staff_zone:
             for box in tracked.xyxy:
@@ -122,16 +120,14 @@ class QueueProcessor:
                     staff_present = True
                     break
 
-        # START SESSION
         if staff_present and not self.service_session['active']:
             self.service_session['active'] = True
             self.service_session['start_time'] = datetime.now()
             self.service_session['customers_served_set'] = set()
-            self.session_cooldown_start = None # Reset cooldown
+            self.session_cooldown_start = None
             await manager.broadcast(json.dumps({"event": "CLEAR_QUEUE_ALERTS"}))
             self.alerted_tracker_ids.clear()
 
-        # DURING SESSION
         if self.service_session['active']:
             for tid in dz.tracker_id:
                 self.service_session['customers_served_set'].add(tid)
@@ -141,7 +137,7 @@ class QueueProcessor:
                     self.session_cooldown_start = datetime.now()
                 else:
                     elapsed = (datetime.now() - self.session_cooldown_start).total_seconds()
-                    if elapsed > 1:
+                    if elapsed > 1: # 1 Second Debounce
                         if len(self.service_session['customers_served_set']) > 0:
                             db_handler.log_service_time(
                                 self.service_session['start_time'].strftime("%Y-%m-%d %H:%M:%S"),
@@ -153,20 +149,21 @@ class QueueProcessor:
             else:
                 self.session_cooldown_start = None
 
-        # 6. DRAW PERSONS
+        # 7. DRAW PERSONS (With Full Demographics)
         for box, tid in zip(tracked.xyxy, tracked.tracker_id):
             x1, y1, x2, y2 = map(int, box)
             
             demo_data = self.demographics.analyze(annotated_frame, box, tid)
             new_peeps = self.demographics.get_new_detections()
             for p in new_peeps:
-                db_handler.update_customer_demographics(p['id'], p['gender'], p['age_group'])
+                # ACCUMULATION: Use Session ID + Tracker ID
+                unique_db_id = f"{self.session_id}_{p['id']}"
+                db_handler.update_customer_demographics(unique_db_id, p['gender'], p['age_group'])
             
             gender_full = demo_data['gender']
             age_full = demo_data['age_group']
-            
             demo_label = f"{gender_full}/{age_full}"
-            
+
             cx, cy = int((x1 + x2) / 2), int(y2)
             label = f"ID:{tid} {demo_label}" 
             

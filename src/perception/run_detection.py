@@ -5,6 +5,7 @@ import base64
 import json
 import numpy as np
 import supervision as sv
+from datetime import datetime # Import datetime
 
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.database import handler as db_handler
@@ -12,8 +13,6 @@ from src.perception.queue_logic import QueueProcessor
 from src.perception.table_logic import TableProcessor
 
 # --- CONFIG ---
-# STANDARD RESOLUTION SETTING
-# 1280 is generally the best balance for speed vs accuracy for web streaming
 TARGET_WIDTH = 1280 
 FRAME_SKIP = 3
 
@@ -24,12 +23,13 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
         await manager.broadcast(json.dumps({"error": f"Could not get video info: {e}"}))
         return
 
+    # --- GENERATE UNIQUE SESSION ID ---
+    # Example: "session_20251128_235500"
+    session_id = f"session_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+
     # --- RESOLUTION STANDARDIZATION ---
-    # We force the width to 1280. We calculate height based on ratio so image isn't squashed.
     resize_ratio = TARGET_WIDTH / video_info.width
     resize_height = int(video_info.height * resize_ratio)
-    
-    # Use these dimensions for everything: Drawing zones AND resizing frames.
     process_width = TARGET_WIDTH
     process_height = resize_height
 
@@ -44,7 +44,6 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
     for roi_data in all_rois_data:
         coords = np.array(roi_data["coords"])
         
-        # Rectangle conversion
         if roi_data.get("type") == "rectangle" and len(coords) == 2:
             x1, y1 = coords[0]
             x2, y2 = coords[1]
@@ -52,12 +51,10 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
         else:
             full_coords = coords
 
-        # CRITICAL: Scale coordinates to the NEW standardized resolution
         pixel_points = (full_coords * np.array([process_width, process_height])).astype(int)
         zone = sv.PolygonZone(polygon=pixel_points)
         name = roi_data["name"]
 
-        # SORTING LOGIC
         if name == "Queue Zone":
             queue_zone_poly = zone
         elif name == "Staff Zone":
@@ -70,20 +67,20 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
     # --- PROCESSOR SELECTION ---
     processor = None
     try:
-        # We pass the FPS, but the processor doesn't care about resolution size
-        # because the zones are already pre-scaled to the correct size above.
         if detection_mode == 'people_actions':
             processor = QueueProcessor(
                 video_fps=video_info.fps, 
                 queue_zone=queue_zone_poly, 
-                staff_zone=staff_zone_poly
+                staff_zone=staff_zone_poly,
+                session_id=session_id # Pass Session ID
             )
         
         elif detection_mode == 'tables':
             processor = TableProcessor(
                 video_fps=video_info.fps,
                 table_zones=individual_table_zones, 
-                tables_area_zone=tables_area_poly
+                tables_area_zone=tables_area_poly,
+                session_id=session_id # Pass Session ID
             )
             
         else:
@@ -101,7 +98,6 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
         if frame_count % FRAME_SKIP != 0:
             continue
 
-        # CRITICAL: Resize the frame to match the standardized zones
         annotated_frame = cv2.resize(frame, (process_width, process_height))
 
         try:
@@ -111,7 +107,6 @@ async def run_tracking_on_video(video_path: str, detection_mode: str, preset_nam
             break
 
         try:
-            # Encode the standardized frame
             _, buffer = cv2.imencode('.jpg', annotated_frame)
             encoded = base64.b64encode(buffer).decode("utf-8")
             await manager.broadcast(json.dumps({"image": f"data:image/jpeg;base64,{encoded}", "kpis": kpis}))
