@@ -9,85 +9,73 @@ from datetime import datetime
 import sys
 import os
 
-# Adjust import path to find db_handler
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.database import handler as db_handler
 
-# Color for Money Bounding Box (e.g., Bright Cyan)
 MONEY_COLOR = sv.Color(0, 255, 255)
-MODEL_PATH = 'src/perception/banknotes.pt'
+MODEL_PATH = 'src/perception/banknotes2.pt'
+
+LABEL_MAP = {
+    '100Dollar': '$100', '10Dollar': '$10', '1Dollar': '$1', 
+    '20Dollar': '$20', '2Dollar': '$2', '50Dollar': '$50', '5Dollar': '$5',
+    'P100': 'PHP 100', 'P1000': 'PHP 1000', 'P20': 'PHP 20', 
+    'P200': 'PHP 200', 'P50': 'PHP 50', 'P500': 'PHP 500', 
+    'bank_notes': 'MYR'
+}
 
 class MoneyProcessor:
     def __init__(self):
         print(f"Loading Money Model: {MODEL_PATH}...")
         self.model = YOLO(MODEL_PATH)
-        self.tracker = sv.ByteTrack() # Simple tracker to keep IDs for money
+        self.tracker = sv.ByteTrack() 
         
-        # Cooldown management
-        self.last_alert_time = None
-        self.alert_cooldown_seconds = 10  # Only alert once every 10 seconds
+        # State Tracking
+        self.active_event_id = None  # DB Row ID
+        self.frames_without_money = 0
+        self.cooldown_frames = 10 # Buffer to prevent flickering
 
     async def process_frame(self, frame, manager):
-        """
-        Detects money, draws boxes, and sends alerts.
-        Returns the annotated frame.
-        """
         try:
-            # 1. Detect
-            results = self.model.predict(frame, verbose=False, conf=0.5)[0]
+            results = self.model.predict(frame, verbose=False, conf=0.4)[0]
             detections = sv.Detections.from_ultralytics(results)
+
+            current_frame_labels = []
             
-            # If nothing detected, return original frame
-            if len(detections) == 0:
-                return frame
-
-            # 2. Track (Optional, helps visual stability)
-            detections = self.tracker.update_with_detections(detections)
-
-            # 3. Draw Bounding Boxes
-            # Using Supervision's BoxAnnotator or custom OpenCV
-            for box, class_id, tracker_id in zip(detections.xyxy, detections.class_id, detections.tracker_id):
-                x1, y1, x2, y2 = map(int, box)
+            # Draw and Label
+            if len(detections) > 0:
+                detections = self.tracker.update_with_detections(detections)
+                for box, class_id in zip(detections.xyxy, detections.class_id):
+                    x1, y1, x2, y2 = map(int, box)
+                    raw_name = self.model.names[class_id]
+                    display_name = LABEL_MAP.get(raw_name, raw_name)
+                    current_frame_labels.append(display_name)
+                    cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 255, 0), 2)
+                    cv2.putText(frame, display_name, (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
                 
-                # Get label name (e.g., "RM50")
-                label_name = self.model.names[class_id]
-                
-                # Draw Box
-                cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 255, 0), 2)
-                
-                # Draw Label
-                label_text = f"Found: {label_name}"
-                cv2.putText(frame, label_text, (x1, y1 - 10), 
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
-
-            # 4. Alert Logic (Throttle alerts)
-            should_alert = False
-            now = datetime.now()
-            
-            if self.last_alert_time is None:
-                should_alert = True
+                self.frames_without_money = 0
             else:
-                elapsed = (now - self.last_alert_time).total_seconds()
-                if elapsed > self.alert_cooldown_seconds:
-                    should_alert = True
+                self.frames_without_money += 1
 
-            if should_alert:
-                # Pick the first detected item for the alert text
-                detected_names = [self.model.names[i] for i in detections.class_id]
-                unique_names = list(set(detected_names))
-                payload = f"Unattended Banknotes Detected: {', '.join(unique_names)}"
+            # --- START EVENT LOGIC ---
+            if len(current_frame_labels) > 0 and self.active_event_id is None:
+                # 1. Determine Type
+                detected_str = " ".join(current_frame_labels)
+                money_type = "MIXED"
+                if "$" in detected_str and "PHP" not in detected_str: money_type = "DOLLAR"
+                elif "PHP" in detected_str and "$" not in detected_str: money_type = "PESO"
+                elif "MYR" in detected_str: money_type = "MYR"
+
+                # 2. Log Start to DB (Returns ID) and Alert
+                payload = f"Money Detected: {', '.join(list(set(current_frame_labels)))}"
+                await manager.broadcast(json.dumps({"event": "NEW_ALERT", "payload": payload, "type": "MONEY_DETECTED"}))
                 
-                # Broadcast WebSocket Alert
-                await manager.broadcast(json.dumps({
-                    "event": "NEW_ALERT",
-                    "payload": payload,
-                    "type": "MONEY_DETECTED"
-                }))
-                
-                # Log to Database
-                db_handler.log_alert(alert_type="UNATTENDED_MONEY", full_description=payload)
-                
-                self.last_alert_time = now
+                self.active_event_id = db_handler.start_unattended_money_event(money_type, detected_str)
+
+            # --- END EVENT LOGIC ---
+            if self.active_event_id is not None and self.frames_without_money > self.cooldown_frames:
+                # Money gone for X frames -> Log End
+                db_handler.end_unattended_money_event(self.active_event_id)
+                self.active_event_id = None
 
         except Exception as e:
             print(f"Money detection error: {e}")
