@@ -317,3 +317,33 @@ hr {
   overflow-y: auto;
   flex-shrink: 0;
 }
+
+/* --- Activity Log Table Styling (Dark Mode Fix) --- */
+.log-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.log-table th {
+  text-align: left;
+  padding: 10px;
+  border-bottom: 1px solid var(--border-color); /* Adapts to dark mode */
+  color: var(--text-color); /* Adapts to dark mode */
+  font-weight: 600;
+}
+
+.log-table tr {
+  border-bottom: 1px solid var(--border-color); /* Adapts to dark mode */
+}
+
+.log-table td {
+  padding: 8px;
+  font-size: 14px;
+  color: var(--text-color); /* Description text adapts */
+}
+
+.time-cell {
+  color: var(--text-color);
+  opacity: 0.7; /* Makes it slightly dimmer but still readable */
+  font-variant-numeric: tabular-nums;
+}

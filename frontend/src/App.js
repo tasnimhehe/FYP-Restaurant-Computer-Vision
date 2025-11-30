@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
-  PieChart, Pie, Cell 
+  PieChart, Pie, Cell, LineChart, Line 
 } from 'recharts';
 import { 
   LayoutDashboard, Video, Users, Clock, UserCircle, 
-  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw, Trash2 
+  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw, Trash2, Coffee 
 } from 'lucide-react';
 import './App.css';
 
@@ -25,13 +25,14 @@ function App() {
   // --- UX/Accessibility State ---
   const [darkMode, setDarkMode] = useState(false);
   const [highContrast, setHighContrast] = useState(false); 
-  const [textZoom, setTextZoom] = useState(100); // Percentage
+  const [textZoom, setTextZoom] = useState(100); 
 
   // --- View State ---
   const [currentView, setCurrentView] = useState('monitoring'); 
 
   // --- Dashboard State ---
   const [dashboardStats, setDashboardStats] = useState(null);
+  const [alertLogs, setAlertLogs] = useState([]);
 
   // --- Monitoring State ---
   const [rois, setRois] = useState([]);
@@ -56,6 +57,12 @@ function App() {
   const videoRef = useRef(null);
   const audioRef = useRef(new Audio('/alert.mp3'));
 
+  // --- Initial Load ---
+  useEffect(() => { 
+    fetchPresets();
+    fetchDashboardStats();
+  }, []);
+
   // --- Data Fetching ---
   const fetchPresets = () => {
     fetch(`${API_URL}/presets`)
@@ -73,17 +80,19 @@ function App() {
   };
 
   const fetchDashboardStats = () => {
-    fetch(`${API_URL}/dashboard-stats?t=${Date.now()}`)
+    const t = Date.now();
+    // Fetch Stats
+    fetch(`${API_URL}/dashboard-stats?t=${t}`)
       .then(res => res.json())
       .then(data => setDashboardStats(data))
       .catch(err => console.error("Error fetching stats:", err));
+    
+    // Fetch Logs
+    fetch(`${API_URL}/alerts-log?t=${t}`)
+      .then(res => res.json())
+      .then(data => setAlertLogs(data))
+      .catch(err => console.error("Error fetching alerts:", err));
   };
-
-  // Initial Load
-  useEffect(() => { 
-    fetchPresets();
-    fetchDashboardStats();
-  }, []);
 
   // --- Keyboard Handling (Drawing) ---
   useEffect(() => {
@@ -126,8 +135,10 @@ function App() {
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+    // Stop drawing overlays during analysis
     if (isAnalyzing) return; 
 
+    // Draw saved ROIs
     rois.forEach(roi => {
       const color = ZONE_COLORS[roi.name] || ZONE_COLORS.default_table;
       ctx.strokeStyle = color;
@@ -150,6 +161,7 @@ function App() {
       }
     });
 
+    // Draw active polygon
     if (drawingMode?.type === 'polygon' && currentPolygonPoints.length > 0) {
       const color = ZONE_COLORS[drawingMode.name] || '#FFFFFF';
       ctx.strokeStyle = color;
@@ -160,6 +172,7 @@ function App() {
       ctx.stroke();
     }
 
+    // Draw active rectangle
     if (isDragging && currentRectangle) {
       ctx.strokeStyle = ZONE_COLORS.default_table;
       ctx.lineWidth = 1;
@@ -265,11 +278,13 @@ function App() {
     if (videoRef.current) videoRef.current.src = videoURL;
   };
 
+  // --- RESOLUTION FIX: Capture at 1280px ---
   const captureFrame = () => {
     if (!videoRef.current) return;
     const video = videoRef.current;
     
     const targetWidth = 1280;
+    // Calculate aspect ratio to keep height proportional
     const aspectRatio = video.videoHeight / video.videoWidth;
     const targetHeight = targetWidth * aspectRatio;
 
@@ -288,6 +303,17 @@ function App() {
     setSelectedPreset(name);
     setNewPresetName(name);
     fetchRoisForPreset(name);
+  };
+
+  const handleResetData = async () => {
+    if (!window.confirm("Are you sure? This will delete ALL customer history and stats.")) return;
+    try {
+      await fetch(`${API_URL}/reset-data`, { method: "POST" });
+      alert("Database Reset.");
+      fetchDashboardStats(); 
+    } catch (err) {
+      alert("Error resetting data.");
+    }
   };
 
   const handleStartAnalysis = (mode) => {
@@ -340,17 +366,6 @@ function App() {
     return `${s}s`;
   };
 
-  const handleResetData = async () => {
-    if (!window.confirm("Are you sure? This will delete ALL customer history and stats.")) return;
-    try {
-      await fetch(`${API_URL}/reset-data`, { method: "POST" });
-      alert("Database Reset.");
-      fetchDashboardStats(); // Refresh to show 0
-    } catch (err) {
-      alert("Error resetting data.");
-    }
-  };
-
   // --- RENDER ---
   return (
     <div 
@@ -381,7 +396,7 @@ function App() {
 
         <hr />
         
-        {/* --- UX CONTROLS (FIXED LOGIC) --- */}
+        {/* --- UX CONTROLS --- */}
         <h3>Accessibility</h3>
         <div className="ux-controls">
           <button onClick={() => setDarkMode(!darkMode)} title="Toggle Dark Mode">
@@ -391,20 +406,17 @@ function App() {
             {highContrast ? <Eye size={18} /> : <EyeOff size={18} />}
           </button>
           
-          {/* FIX 1: Set FIXED values (120% max) instead of incrementing */}
           <button onClick={() => setTextZoom(120)} title="Large Text">
             <ZoomIn size={18} />
           </button>
-          
-          {/* FIX 1: Set FIXED values (85% min) instead of decrementing */}
           <button onClick={() => setTextZoom(85)} title="Small Text">
             <ZoomOut size={18} />
           </button>
-          
           <button onClick={() => setTextZoom(100)} title="Reset Text">
             <RotateCcw size={18} />
           </button>
 
+          {/* Reset Data Button */}
           <button onClick={handleResetData} title="Reset All Data" style={{color: '#ff4d4f', borderColor: '#ff4d4f'}}>
             <Trash2 size={18} />
           </button>
@@ -436,7 +448,7 @@ function App() {
               <button onClick={() => startPolygonMode("Queue Zone")} disabled={!previewFrame}>Queue</button>
               <button onClick={() => startPolygonMode("Staff Zone")} disabled={!previewFrame}>Staff</button>
               
-              {/* FIX 5: Renamed 'Area' to 'Table Area' */}
+              {/* Button Renamed */}
               <button onClick={() => startPolygonMode("Tables Area")} disabled={!previewFrame}>Table Area</button>
               
               <button onClick={() => startRectangleMode("Table")} disabled={!previewFrame}>+Table</button>
@@ -492,11 +504,12 @@ function App() {
         {/* VIEW: DASHBOARD */}
         {currentView === 'dashboard' && dashboardStats && (
           <div className="dashboard-container fade-in">
-            <div className="stats-grid">
+            {/* Row 1: Stat Cards */}
+            <div className="stats-grid" style={{gridTemplateColumns: 'repeat(3, 1fr)'}}>
               <div className="stat-card">
                 <div className="icon-wrapper blue"><Clock size={24} /></div>
                 <div>
-                  <h4>Avg Service Time</h4>
+                  <h4>Avg Queue Wait</h4>
                   <h2>{formatSeconds(dashboardStats.avg_service_time)}</h2>
                 </div>
               </div>
@@ -507,8 +520,16 @@ function App() {
                   <h2>{dashboardStats.total_customers}</h2>
                 </div>
               </div>
+              <div className="stat-card">
+                <div className="icon-wrapper blue" style={{backgroundColor:'#fff7e6', color:'#fa8c16'}}><Coffee size={24} /></div>
+                <div>
+                  <h4>Avg Table Occupancy</h4>
+                  <h2>{dashboardStats.avg_table_occupancy} <span className="unit">min</span></h2>
+                </div>
+              </div>
             </div>
 
+            {/* Row 2: Demographics */}
             <div className="charts-grid">
               <div className="chart-card">
                 <h3><UserCircle size={20} /> Gender Demographics</h3>
@@ -549,6 +570,51 @@ function App() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+            </div>
+
+            {/* Row 3: Peak Hour (NEW) */}
+            <div className="chart-card" style={{marginTop: '20px'}}>
+                <h3><Clock size={20} /> Peak Hours</h3>
+                <ResponsiveContainer width="100%" height={300}>
+                  <LineChart data={dashboardStats.peak_hour_data}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="name" />
+                    <YAxis allowDecimals={false} />
+                    <Tooltip />
+                    <Legend />
+                    <Line type="monotone" dataKey="customers" stroke="#8884d8" strokeWidth={3} activeDot={{ r: 8 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+            </div>
+
+            {/* Row 4: Alert Log (Bottom) */}
+            <div className="chart-card" style={{marginTop: '20px'}}>
+                <h3>Recent Activity Log</h3>
+                <div style={{maxHeight: '300px', overflowY: 'auto'}}>
+                    {/* Using CSS Classes for Dark Mode Compatibility */}
+                    <table className="log-table">
+                        <thead>
+                            <tr>
+                                <th style={{width: '100px'}}>Time</th>
+                                <th style={{width: '120px'}}>Category</th>
+                                <th>Description</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {alertLogs.map(log => (
+                                <tr key={log.alertID}>
+                                    <td className="time-cell">{log.timestamp.split(' ')[1]}</td>
+                                    <td><span style={{
+                                        padding: '2px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 'bold',
+                                        backgroundColor: log.alertCategory === 'MONEY' ? '#fff1f0' : (log.alertCategory === 'HAND' ? '#e6f7ff' : '#f6ffed'),
+                                        color: log.alertCategory === 'MONEY' ? '#f5222d' : (log.alertCategory === 'HAND' ? '#1890ff' : '#52c41a')
+                                    }}>{log.alertCategory}</span></td>
+                                    <td>{log.description}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
             </div>
           </div>
         )}

@@ -204,20 +204,86 @@ def update_customer_demographics(customer_id, gender, age_group):
     finally: conn.close()
 
 def get_dashboard_stats():
-    conn = sqlite3.connect(DB_PATH); conn.row_factory = sqlite3.Row; cursor = conn.cursor()
-    stats = { "total_customers": 0, "avg_service_time": 0, "gender_data": [], "age_data": [] }
+    """Aggregates data for the dashboard."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    
+    stats = {
+        "total_customers": 0,
+        "avg_service_time": 0,
+        "avg_table_occupancy": 0, # NEW
+        "gender_data": [],
+        "age_data": [],
+        "peak_hour_data": []      # NEW
+    }
+    
     try:
+        # 1. Total Unique Customers
         cursor.execute("SELECT COUNT(*) FROM Customer")
         stats["total_customers"] = cursor.fetchone()[0]
-        cursor.execute("SELECT SUM((julianday(endTime) - julianday(startTime)) * 86400) as total_duration, SUM(customersServed) as total_served FROM ServiceTimeLog")
+
+        # 2. Avg Queue Service Time (Seconds)
+        cursor.execute("""
+            SELECT SUM((julianday(endTime) - julianday(startTime)) * 86400), SUM(customersServed)
+            FROM ServiceTimeLog WHERE endTime IS NOT NULL
+        """)
         row = cursor.fetchone()
-        if row and row['total_duration'] and row['total_served'] and row['total_served'] > 0:
-            stats["avg_service_time"] = round(row['total_duration'] / row['total_served'])
+        if row and row[0] and row[1]:
+            stats["avg_service_time"] = round(row[0] / row[1])
+
+        # 3. NEW: Avg Table Occupied Time (Minutes)
+        # We look for rows where status was 'occupied' and it has finished (endTime exists)
+        cursor.execute("""
+            SELECT AVG((julianday(endTime) - julianday(startTime)) * 1440) 
+            FROM TableStatusLog 
+            WHERE status = 'occupied' AND endTime IS NOT NULL
+        """)
+        avg_occ = cursor.fetchone()[0]
+        stats["avg_table_occupancy"] = round(avg_occ, 1) if avg_occ else 0
+
+        # 4. Gender Demographics
         cursor.execute("SELECT gender, COUNT(*) as count FROM Customer WHERE gender IS NOT NULL GROUP BY gender")
-        for row in cursor.fetchall(): stats["gender_data"].append({"name": row["gender"], "value": row["count"]})
+        for row in cursor.fetchall():
+            stats["gender_data"].append({"name": row["gender"], "value": row["count"]})
+
+        # 5. Age Demographics
         cursor.execute("SELECT ageGroup, COUNT(*) as count FROM Customer WHERE ageGroup IS NOT NULL GROUP BY ageGroup")
-        for row in cursor.fetchall(): stats["age_data"].append({"name": row["ageGroup"], "value": row["count"]})
-    finally: conn.close()
+        for row in cursor.fetchall():
+            stats["age_data"].append({"name": row["ageGroup"], "value": row["count"]})
+
+        # 6. NEW: Peak Hour Data (Line Graph)
+        # Extract Hour (00-23) from startTime in ServiceTimeLog
+        cursor.execute("""
+            SELECT strftime('%H', startTime) as hour, SUM(customersServed) as count
+            FROM ServiceTimeLog
+            GROUP BY hour
+            ORDER BY hour
+        """)
+        rows = cursor.fetchall()
+        
+        # Fill in missing hours with 0 so the line graph looks continuous
+        hours_map = {f"{i:02d}": 0 for i in range(24)} # {'00': 0, '01': 0...}
+        for row in rows:
+            hours_map[row['hour']] = row['count']
+            
+        for hour, count in hours_map.items():
+            # Format "13" -> "1 PM" for display
+            h_int = int(hour)
+            suffix = "AM" if h_int < 12 else "PM"
+            disp_h = h_int if h_int <= 12 else h_int - 12
+            if disp_h == 0: disp_h = 12
+            
+            stats["peak_hour_data"].append({
+                "name": f"{disp_h} {suffix}", # X-Axis Label
+                "customers": count            # Y-Axis Value
+            })
+
+    except sqlite3.Error as e:
+        print(f"DB Error in get_dashboard_stats: {e}")
+    finally:
+        conn.close()
+    
     return stats
 
 def reset_analytics_data():
@@ -229,3 +295,16 @@ def reset_analytics_data():
         cursor.execute("DELETE FROM QueueWaitLog")
         conn.commit()
     finally: conn.close()
+
+def get_recent_alerts(limit=50):
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    alerts = []
+    try:
+        cursor.execute("SELECT * FROM AlertLog ORDER BY timestamp DESC LIMIT ?", (limit,))
+        rows = cursor.fetchall()
+        for row in rows:
+            alerts.append(dict(row))
+    finally: conn.close()
+    return alerts
