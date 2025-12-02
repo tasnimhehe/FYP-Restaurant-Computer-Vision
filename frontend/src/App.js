@@ -5,7 +5,7 @@ import {
 } from 'recharts';
 import { 
   LayoutDashboard, Video, Users, Clock, UserCircle, 
-  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw, Trash2, Coffee, Printer, Camera, X 
+  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw, Trash2, Coffee, Printer, Camera, X, Eraser 
 } from 'lucide-react';
 import './App.css';
 
@@ -32,7 +32,7 @@ function App() {
   // --- Dashboard State ---
   const [dashboardStats, setDashboardStats] = useState(null);
   const [alertLogs, setAlertLogs] = useState([]);
-  const [selectedImage, setSelectedImage] = useState(null); // For Snapshot Popup
+  const [selectedImage, setSelectedImage] = useState(null);
 
   // --- Monitoring State ---
   const [rois, setRois] = useState([]);
@@ -81,13 +81,11 @@ function App() {
 
   const fetchDashboardStats = () => {
     const t = Date.now();
-    // Fetch Stats
     fetch(`${API_URL}/dashboard-stats?t=${t}`)
       .then(res => res.json())
       .then(data => setDashboardStats(data))
       .catch(err => console.error("Error fetching stats:", err));
     
-    // Fetch Logs
     fetch(`${API_URL}/alerts-log?t=${t}`)
       .then(res => res.json())
       .then(data => setAlertLogs(data))
@@ -95,9 +93,7 @@ function App() {
   };
 
   // --- Handlers ---
-  const handlePrint = () => {
-    window.print();
-  };
+  const handlePrint = () => { window.print(); };
 
   const handleResetData = async () => {
     if (!window.confirm("Are you sure? This will delete ALL customer history and stats.")) return;
@@ -110,12 +106,32 @@ function App() {
     }
   };
 
+  // NEW: Clear All Drawn Zones
+  const handleClearZones = () => {
+    if (rois.length === 0) return;
+    if (window.confirm("Clear all drawn zones? This cannot be undone.")) {
+      setRois([]);
+      setDrawingMode(null);
+      setCurrentPolygonPoints([]);
+      setCurrentRectangle(null);
+    }
+  };
+
   // --- Keyboard Handling (Drawing) ---
   useEffect(() => {
     const handleKey = (e) => {
-      if (!drawingMode || drawingMode.type !== 'polygon') return;
-
-      if (e.key === "Enter") {
+      // Allow ESC to cancel current drawing OR clear selection
+      if (e.key === "Escape") {
+        if (drawingMode || currentPolygonPoints.length > 0 || currentRectangle) {
+          setCurrentPolygonPoints([]);
+          setCurrentRectangle(null);
+          setIsDragging(false);
+          setDrawingMode(null);
+        }
+      }
+      
+      // Enter only works for Polygons
+      if (e.key === "Enter" && drawingMode?.type === 'polygon') {
         if (currentPolygonPoints.length < 3) {
           alert("A polygon needs at least 3 points.");
           return;
@@ -124,15 +140,12 @@ function App() {
         setRois(rois.filter(r => r.name !== drawingMode.name).concat(newRoi));
         setCurrentPolygonPoints([]);
         setDrawingMode(null);
-      } else if (e.key === "Escape") {
-        setCurrentPolygonPoints([]);
-        setDrawingMode(null);
-      }
+      } 
     };
 
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [drawingMode, currentPolygonPoints, rois]);
+  }, [drawingMode, currentPolygonPoints, rois, currentRectangle]);
 
   // --- Canvas Drawing Logic ---
   useEffect(() => {
@@ -151,7 +164,6 @@ function App() {
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Stop drawing overlays during analysis
     if (isAnalyzing) return; 
 
     // Draw saved ROIs
@@ -218,7 +230,7 @@ function App() {
   const startRectangleMode = (baseName) => {
     if (!previewFrame) return alert("Select a preview frame first.");
     setDrawingMode({ type: 'rectangle', baseName });
-    alert(`Drawing '${baseName}'.\n• Click and drag to draw a rectangle.\n• Release to save.`);
+    alert(`Drawing '${baseName}'.\n• Click and drag to draw a rectangle.\n• Release to save.\n• Press ESC to cancel.`);
   };
 
   const handleCanvasClick = (e) => {
@@ -252,6 +264,17 @@ function App() {
   const handleMouseUp = () => {
     if (!isDragging || !currentRectangle) return;
     const { start, end } = currentRectangle;
+    
+    // Ghost Check (Size > 2%)
+    const width = Math.abs(end[0] - start[0]);
+    const height = Math.abs(end[1] - start[1]);
+
+    if (width < 0.02 || height < 0.02) {
+      setIsDragging(false);
+      setCurrentRectangle(null);
+      return; // Ignore tiny clicks
+    }
+
     const topLeft = [Math.min(start[0], end[0]), Math.min(start[1], end[1])];
     const bottomRight = [Math.max(start[0], end[0]), Math.max(start[1], end[1])];
     
@@ -375,7 +398,6 @@ function App() {
     >
       <video ref={videoRef} style={{ display: "none" }} onLoadedMetadata={captureFrame} onSeeked={captureFrame} />
       
-      {/* SIDEBAR */}
       <div className="sidebar no-print">
         <h2>Menu</h2>
         <button 
@@ -430,6 +452,9 @@ function App() {
             </select>
             <input type="text" placeholder="New preset name..." value={newPresetName} onChange={e => setNewPresetName(e.target.value)} />
             <button onClick={handleSavePreset} disabled={!newPresetName || rois.length === 0}>Save Preset</button>
+            <button onClick={handleClearZones} disabled={rois.length === 0} style={{marginTop: '5px', backgroundColor: '#ff4d4f'}}>
+              <Eraser size={16} style={{marginRight: '5px'}}/> Clear Drawings
+            </button>
             <hr />
             <h3>Draw Zones</h3>
             <div style={{display:'grid', gap:'5px', gridTemplateColumns:'1fr 1fr'}}>
@@ -447,17 +472,19 @@ function App() {
       </div>
 
       <div className="content">
-        {/* HEADER */}
         <header className="app-header">
           <h1>Restaurant FOH Monitoring System</h1>
           {currentView === 'dashboard' && (
-            <button className="nav-btn no-print print-btn-floating" onClick={handlePrint} title="Print Report">
-              <Printer size={20} /> Print
-            </button>
+            <div className="print-info">
+              <span className="print-only">Report Generated: {new Date().toLocaleString()}</span>
+              <button className="nav-btn no-print print-btn-floating" onClick={handlePrint} title="Print Report">
+                <Printer size={20} /> Print
+              </button>
+            </div>
           )}
         </header>
         
-        {/* MONITORING VIEW */}
+        {/* VIEW: MONITORING */}
         {currentView === 'monitoring' && (
           <>
             <div className="kpi-container">
@@ -494,21 +521,30 @@ function App() {
           </>
         )}
 
-        {/* DASHBOARD VIEW */}
+        {/* VIEW: DASHBOARD */}
         {currentView === 'dashboard' && dashboardStats && (
           <div className="dashboard-container fade-in">
             <div className="stats-grid" style={{gridTemplateColumns: 'repeat(3, 1fr)'}}>
               <div className="stat-card">
                 <div className="icon-wrapper blue"><Clock size={24} /></div>
-                <div><h4>Avg Queue Wait</h4><h2>{formatSeconds(dashboardStats.avg_service_time)}</h2></div>
+                <div>
+                  <h4>Avg Queue Wait</h4>
+                  <h2>{formatSeconds(dashboardStats.avg_service_time)}</h2>
+                </div>
               </div>
               <div className="stat-card">
                 <div className="icon-wrapper green"><Users size={24} /></div>
-                <div><h4>Total Customers</h4><h2>{dashboardStats.total_customers}</h2></div>
+                <div>
+                  <h4>Total Customers</h4>
+                  <h2>{dashboardStats.total_customers}</h2>
+                </div>
               </div>
               <div className="stat-card">
                 <div className="icon-wrapper blue" style={{backgroundColor:'#fff7e6', color:'#fa8c16'}}><Coffee size={24} /></div>
-                <div><h4>Avg Table Occupancy</h4><h2>{dashboardStats.avg_table_occupancy} <span className="unit">min</span></h2></div>
+                <div>
+                  <h4>Avg Table Occupancy</h4>
+                  <h2>{dashboardStats.avg_table_occupancy} <span className="unit">min</span></h2>
+                </div>
               </div>
             </div>
 
@@ -568,7 +604,6 @@ function App() {
                 </ResponsiveContainer>
             </div>
 
-            {/* ALERT LOG TABLE */}
             <div className="chart-card" style={{marginTop: '20px'}}>
                 <h3>Recent Activity Log</h3>
                 <div style={{maxHeight: '300px', overflowY: 'auto'}}>
@@ -592,7 +627,6 @@ function App() {
                                     }}>{log.alertCategory}</span></td>
                                     <td>{log.description}</td>
                                     <td>
-                                      {/* POPUP ICON */}
                                       {log.alertCategory === 'MONEY' && log.snapshotPath ? (
                                         <button 
                                           className="nav-btn" 
