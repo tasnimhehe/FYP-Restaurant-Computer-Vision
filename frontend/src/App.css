@@ -189,9 +189,20 @@ hr {
   text-align: center;
   transition: background-color 0.3s;
 }
-.kpi-card h3 { margin: 0; font-size: 36px; color: var(--text-color); }
-.kpi-card p { margin: 5px 0 0 0; color: #86868b; }
 
+.kpi-card h3 { 
+  margin: 0; 
+  font-size: 36px; 
+  color: var(--text-color); 
+  
+  /* FIX: Prevents layout shift when value is empty/null */
+  min-height: 1.2em; 
+}
+
+.kpi-card p { 
+  margin: 5px 0 0 0; 
+  color: #86868b; 
+}
 .video-display-container {
   flex-grow: 1; 
   min-height: 0;
