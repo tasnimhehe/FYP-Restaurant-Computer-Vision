@@ -5,7 +5,7 @@ import json
 import numpy as np
 import supervision as sv
 from ultralytics import YOLO
-from shapely.geometry import Point
+from shapely.geometry import box as shapely_box
 from typing import Dict
 import sys
 import os
@@ -26,86 +26,98 @@ class HandRaiseProcessor:
             print(f"CRITICAL ERROR LOADING HAND MODEL: {e}")
             self.model = None
 
-        # State: { (grid_x, grid_y): {'db_row_id': 123, 'missing_frames': 0} }
+        # ByteTrack for Hands (Prevents re-alerting if hand moves slightly)
+        self.tracker = sv.ByteTrack()
+
+        # State: { tracker_id: {'db_row_id': 123, 'missing_frames': 0} }
         self.active_hands = {} 
 
-    async def process_frame(self, frame, table_zones: Dict, manager):
+    async def process_frame(self, frame, tracked_persons: sv.Detections, person_table_map: Dict, manager):
         if self.model is None: return frame
 
         try:
-            # 1. Detect (Class 0 is hand_raised)
-            results = self.model.predict(frame, verbose=False, conf=0.50, classes=[0])[0] 
+            # 1. Detect
+            results = self.model.predict(frame, verbose=False, conf=0.15, classes=[0])[0] 
             detections = sv.Detections.from_ultralytics(results)
 
-            current_hand_keys = set()
+            # 2. Track (Assign stable IDs to hands)
+            # This stops the "Re-alerting" when the hand shakes or moves
+            detections = self.tracker.update_with_detections(detections)
 
-            # 2. Process Detections
-            for box in detections.xyxy:
-                hx1, hy1, hx2, hy2 = map(int, box)
-                # Hand Center
-                hand_center_shapely = Point((hx1 + hx2)/2, (hy1 + hy2)/2)
+            current_hand_ids = set()
+
+            # 3. Process Tracked Hands
+            # We iterate through zip(box, id) provided by supervision
+            for hand_box, hand_id in zip(detections.xyxy, detections.tracker_id):
+                hx1, hy1, hx2, hy2 = map(int, hand_box)
+                hand_shapely = shapely_box(hx1, hy1, hx2, hy2)
                 
-                # Grid Key for tracking
-                grid_key = (hx1 // 100, hy1 // 100)
-                current_hand_keys.add(grid_key)
+                current_hand_ids.add(hand_id)
 
-                # Draw raw detection immediately (Visual Confirmation)
-                cv2.rectangle(frame, (hx1, hy1), (hx2, hy2), (0, 165, 255), 2)
-
-                # New Hand Logic
-                if grid_key not in self.active_hands:
-                    closest_loc = None
-                    # Threshold: 300px radius
-                    min_dist = 300.0 
+                # --- CHAINED LOGIC START (Who owns this hand?) ---
+                owner_id = None
+                owner_box = None
+                
+                for p_box, p_id in zip(tracked_persons.xyxy, tracked_persons.tracker_id):
+                    px1, py1, px2, py2 = map(int, p_box)
+                    person_shapely = shapely_box(px1, py1, px2, py2)
                     
-                    for name, zone in table_zones.items():
-                        # Get Supervision Point
-                        sv_center = sv.get_polygon_center(zone.polygon)
-                        # Convert to Shapely Point manually using .x and .y
-                        table_center_shapely = Point(sv_center.x, sv_center.y)
-                        
-                        # Calculate distance
-                        dist = hand_center_shapely.distance(table_center_shapely)
-                        
-                        if dist < min_dist:
-                            min_dist = dist
-                            closest_loc = name
-                    
-                    # Alert if close enough
-                    if closest_loc:
-                        payload = f"Assistance Required at {closest_loc}."
-                        
-                        await manager.broadcast(json.dumps({
-                            "event": "NEW_ALERT", 
-                            "payload": payload, 
-                            "type": "HAND_RAISE"
-                        }))
-                        
-                        row_id = db_handler.start_hand_raise_event(closest_loc)
-                        self.active_hands[grid_key] = {'db_row_id': row_id, 'missing_frames': 0, 'loc': closest_loc}
-                    else:
-                        cv2.putText(frame, "Hand (Far)", (hx1, hy1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 165, 255), 2)
+                    if person_shapely.intersects(hand_shapely):
+                        owner_id = p_id
+                        owner_box = (px1, py1, px2, py2)
+                        break
+                
+                valid_raise = False
+                target_location = None
 
-                # Update existing hand
-                else:
-                    self.active_hands[grid_key]['missing_frames'] = 0 
-                    loc = self.active_hands[grid_key].get('loc', 'Unknown')
-                    cv2.putText(frame, f"Assistance: {loc}", (hx1, hy1 - 10), 
+                if owner_id is not None:
+                    # Height Check: Hand must be in Top 40% of person
+                    p_height = owner_box[3] - owner_box[1]
+                    torso_line = owner_box[1] + (p_height * 0.40)
+                    
+                    if hy1 < torso_line:
+                        valid_raise = True
+                        # Table Lookup
+                        if owner_id in person_table_map:
+                            target_location = person_table_map[owner_id]
+                        else:
+                            target_location = "Tables Area"
+                # --- END CHAINED LOGIC ---
+
+                if valid_raise:
+                    # Visuals
+                    cv2.rectangle(frame, (hx1, hy1), (hx2, hy2), (0, 165, 255), 2)
+                    # Changed label as requested
+                    cv2.putText(frame, "Hand Raised", (hx1, hy1 - 10), 
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 165, 255), 2)
 
-            # 4. Cleanup
+                    # Manage Alerts using Tracker ID (Robust)
+                    if hand_id not in self.active_hands:
+                        payload = f"Assistance Required at {target_location}."
+                        await manager.broadcast(json.dumps({
+                            "event": "NEW_ALERT", "payload": payload, "type": "HAND_RAISE"
+                        }))
+                        row_id = db_handler.start_hand_raise_event(target_location)
+                        self.active_hands[hand_id] = {'db_row_id': row_id, 'missing_frames': 0}
+                    else:
+                        # Hand is still up, reset missing counter
+                        self.active_hands[hand_id]['missing_frames'] = 0
+
+            # 4. Cleanup Old Alerts
             keys_to_remove = []
-            for key, data in self.active_hands.items():
-                if key not in current_hand_keys:
+            for h_id, data in self.active_hands.items():
+                if h_id not in current_hand_ids:
                     data['missing_frames'] += 1
+                    # Wait 30 frames (approx 1s) before closing
+                    # ByteTrack handles minor flickers, so this is for true disappearance
                     if data['missing_frames'] > 30: 
                         db_handler.end_hand_raise_event(data['db_row_id'])
-                        keys_to_remove.append(key)
+                        keys_to_remove.append(h_id)
             
             for k in keys_to_remove: 
                 del self.active_hands[k]
 
         except Exception as e:
-            print(f"Hand Raise Error: {e}")
+            print(f"Hand Logic Error: {e}")
 
         return frame
