@@ -18,10 +18,10 @@ from src.perception.hand_logic import HandRaiseProcessor
 
 # --- CONFIG ---
 ZONE_COLORS = {
-    "occupied": sv.Color(255, 0, 0),          # Red
-    "unoccupied_dirty": sv.Color(255, 255, 0),# Yellow
-    "unoccupied_clean": sv.Color(0, 255, 0),  # Green
-    "tables_area": sv.Color(255, 165, 0)      # Orange
+    "occupied": sv.Color(255, 0, 0),          
+    "unoccupied_dirty": sv.Color(255, 255, 0),
+    "unoccupied_clean": sv.Color(0, 255, 0),  
+    "tables_area": sv.Color(255, 165, 0)      
 }
 
 TABLE_STATUS_MODEL_PATH = 'src/perception/tablestatus.pt'
@@ -42,9 +42,7 @@ class TableProcessor:
         self.money_processor = MoneyProcessor()
         self.hand_processor = HandRaiseProcessor()
         
-        # STATUS TRACKING
-        # Store status AND a timer for debouncing
-        # {'Table 1': {'status': 'unoccupied_clean', 'last_change_time': datetime, 'db_row_id': 123}}
+        self.last_known_table_statuses = {name: "unoccupied_clean" for name in self.table_zones.keys()}
         self.table_states = {
             name: {'status': 'unoccupied_clean', 'last_change': datetime.now(), 'db_row_id': None} 
             for name in self.table_zones.keys()
@@ -53,9 +51,8 @@ class TableProcessor:
     async def process_frame(self, annotated_frame, manager):
         kpis = {"occupied_tables": 0, "dirty_tables": 0, "clean_tables": 0}
 
-        # 1. RUN MONEY & HAND DETECTION
+        # 1. RUN MONEY DETECTION
         annotated_frame = await self.money_processor.process_frame(annotated_frame, manager)
-        annotated_frame = await self.hand_processor.process_frame(annotated_frame, self.table_zones, manager)
 
         # 2. VISUALIZATION
         if self.tables_area_zone:
@@ -72,6 +69,10 @@ class TableProcessor:
         persons = persons[persons.confidence > 0.5]
         tracked_persons = self.tracker.update_with_detections(persons)
 
+        # --- MAPPING: Who is where? ---
+        # We need this for the Hand Logic later
+        person_id_to_table = {} 
+
         # 4. PROCESS INDIVIDUAL TABLES
         for name, zone in self.table_zones.items():
             current_status = self.table_states[name]['status']
@@ -80,26 +81,25 @@ class TableProcessor:
             table_poly = Polygon(zone.polygon)
             is_occupied = False
             
-            # --- OVERLAP LOGIC (THE FIX) ---
-            for box in tracked_persons.xyxy:
+            # Intersection Logic (Body Overlap)
+            for box, tid in zip(tracked_persons.xyxy, tracked_persons.tracker_id):
                 x1, y1, x2, y2 = map(int, box)
                 person_box = shapely_box(x1, y1, x2, y2)
                 
-                # Calculate Intersection Area
                 intersection = table_poly.intersection(person_box).area
                 person_area = person_box.area
                 
-                # Ratio: How much of the PERSON is inside the TABLE?
-                # If > 15% of the person's bounding box is overlapping the table, count as occupied.
-                # This ignores passersby (small overlap) but catches sitters.
+                # If > 15% overlap
                 if person_area > 0 and (intersection / person_area) > 0.15:
                     is_occupied = True
-                    break
+                    # MAP THIS PERSON TO THIS TABLE
+                    person_id_to_table[tid] = name
+                    # We don't break here because multiple people might be at one table
             
             if is_occupied:
                 potential_status = "occupied"
             else:
-                # If not occupied, check for dirty objects
+                # Check Mess
                 surfaces = table_surfaces[zone.trigger(detections=table_surfaces)]
                 if len(surfaces) > 0:
                     cls_id = surfaces.class_id[np.argmax(surfaces.confidence)]
@@ -110,50 +110,44 @@ class TableProcessor:
                 else:
                     potential_status = 'unoccupied_clean'
 
-            # --- DEBOUNCE LOGIC (Prevent Flickering) ---
-            # Only change status if it persists for > 1 second (approx 10-15 frames at 30fps/skip)
-            now = datetime.now()
-            
-            # If status is DIFFERENT from current, check time or switch immediately for Occupied
-            if potential_status != current_status:
+            # Update DB Logic
+            prev_state = self.table_states[name]
+            if potential_status != prev_state['status']:
+                if prev_state['db_row_id']:
+                    db_handler.end_table_status_event(prev_state['db_row_id'])
+                new_row_id = db_handler.start_table_status_event(name, potential_status)
                 
-                # Instant switch for Occupied (Important for responsiveness)
-                if potential_status == 'occupied':
-                     self._update_status(name, potential_status)
-                
-                # Delayed switch for Unoccupied (To prevent flicker if person leans back)
-                else:
-                    # If we haven't tracked a pending change yet, start timer? 
-                    # For simplicity, we just update immediately if previous was occupied to prevent complexity, 
-                    # OR we can implement a counter. 
-                    # Let's trust the Intersection Threshold fix first. 
-                    self._update_status(name, potential_status)
+                self.table_states[name] = {'status': potential_status, 'last_change': datetime.now(), 'db_row_id': new_row_id}
 
-            # Update KPI counters
-            final_status = self.table_states[name]['status']
-            if final_status == 'occupied': kpis['occupied_tables'] += 1
-            elif final_status == 'unoccupied_dirty': kpis['dirty_tables'] += 1
-            elif final_status == 'unoccupied_clean': kpis['clean_tables'] += 1
+                # Alert if Dirty
+                if potential_status == 'unoccupied_dirty':
+                    payload = f"Cleanup Required: {name} is Dirty."
+                    await manager.broadcast(json.dumps({"event": "NEW_ALERT", "payload": payload, "type": "TABLE_DIRTY"}))
+
+            # KPIs
+            if potential_status == 'occupied': kpis['occupied_tables'] += 1
+            elif potential_status == 'unoccupied_dirty': kpis['dirty_tables'] += 1
+            elif potential_status == 'unoccupied_clean': kpis['clean_tables'] += 1
             
-            # --- DRAWING ---
+            # Drawing
+            final_status = self.table_states[name]['status']
             color = ZONE_COLORS.get(final_status, sv.Color(255,255,255))
             annotated_frame = sv.draw_polygon(annotated_frame, zone.polygon, color, thickness=2)
             
             x_min = int(np.min(zone.polygon[:, 0]))
             y_min = int(np.min(zone.polygon[:, 1]))
-            
             line1, line2 = "", ""
-            if final_status == 'occupied':
-                line1 = f"{name} occupied"; text_y1 = y_min - 10
-            elif final_status == 'unoccupied_clean':
-                line1 = f"{name} unoccupied"; line2 = "status: clean"; text_y1 = y_min - 25; text_y2 = y_min - 10
-            elif final_status == 'unoccupied_dirty':
-                line1 = f"{name} unoccupied"; line2 = "status: dirty"; text_y1 = y_min - 25; text_y2 = y_min - 10
+            if final_status == 'occupied': line1 = f"{name} occupied"; text_y1 = y_min - 10
+            elif final_status == 'unoccupied_clean': line1 = f"{name} unoccupied"; line2 = "status: clean"; text_y1 = y_min - 25; text_y2 = y_min - 10
+            elif final_status == 'unoccupied_dirty': line1 = f"{name} unoccupied"; line2 = "status: dirty"; text_y1 = y_min - 25; text_y2 = y_min - 10
             
             if text_y1 < 15: text_y1 = y_min + 20; text_y2 = y_min + 35
-            
             cv2.putText(annotated_frame, line1, (x_min, text_y1), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255,255,255), 1)
             if line2: cv2.putText(annotated_frame, line2, (x_min, text_y2), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255,255,255), 1)
+
+        # 5. RUN HAND RAISE DETECTION (CHAINED LOGIC)
+        # We pass the person_id_to_table map we just built!
+        annotated_frame = await self.hand_processor.process_frame(annotated_frame, tracked_persons, person_id_to_table, manager)
 
         # 6. DRAW PERSONS
         if self.tables_area_zone:
@@ -168,21 +162,3 @@ class TableProcessor:
                 cv2.putText(annotated_frame, label, (int(box[0]), int(box[1])-10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255,0,255), 2)
 
         return annotated_frame, kpis
-
-    def _update_status(self, name, new_status):
-        """Helper to handle DB logging on status change"""
-        prev = self.table_states[name]
-        if prev['status'] == new_status: return
-
-        # End previous log
-        if prev['db_row_id']:
-            db_handler.end_table_status_event(prev['db_row_id'])
-        
-        # Start new log
-        new_row_id = db_handler.start_table_status_event(name, new_status)
-        
-        self.table_states[name] = {
-            'status': new_status,
-            'last_change': datetime.now(),
-            'db_row_id': new_row_id
-        }
