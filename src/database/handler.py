@@ -234,15 +234,15 @@ def get_recent_alerts(limit=50):
     cursor = conn.cursor()
     alerts = []
     try:
-        # Join AlertLog with UnattendedMoneyLog to get snapshotPath
-        # We use LEFT JOIN because not all alerts are money alerts
+        # Join AlertLog with UnattendedMoneyLog to get snapshotPath AND endSnapshotPath
         sql = """
             SELECT 
                 A.alertID, 
                 A.alertCategory, 
                 A.description, 
                 A.timestamp,
-                M.snapshotPath
+                M.snapshotPath,
+                M.endSnapshotPath 
             FROM AlertLog AS A
             LEFT JOIN UnattendedMoneyLog AS M 
             ON A.referenceID = M.moneyLogID AND A.alertCategory = 'MONEY'

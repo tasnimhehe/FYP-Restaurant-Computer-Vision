@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
-  PieChart, Pie, Cell, LineChart, Line 
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
+  PieChart, Pie, Cell, LineChart, Line
 } from 'recharts';
-import { 
-  LayoutDashboard, Video, Users, Clock, UserCircle, 
-  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw, Trash2, Coffee, Printer, Camera, X, Eraser 
+import {
+  LayoutDashboard, Video, Users, Clock, UserCircle,
+  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw, Trash2, Coffee, Printer, Camera, X, Eraser
 } from 'lucide-react';
 import './App.css';
 
@@ -23,11 +23,11 @@ const CHART_COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8'];
 function App() {
   // --- UX/Accessibility State ---
   const [darkMode, setDarkMode] = useState(false);
-  const [highContrast, setHighContrast] = useState(false); 
-  const [textZoom, setTextZoom] = useState(100); 
+  const [highContrast, setHighContrast] = useState(false);
+  const [textZoom, setTextZoom] = useState(100);
 
   // --- View State ---
-  const [currentView, setCurrentView] = useState('monitoring'); 
+  const [currentView, setCurrentView] = useState('monitoring');
 
   // --- Dashboard State ---
   const [dashboardStats, setDashboardStats] = useState(null);
@@ -39,7 +39,7 @@ function App() {
   const [drawingMode, setDrawingMode] = useState(null);
   const [currentPolygonPoints, setCurrentPolygonPoints] = useState([]);
   const [isDragging, setIsDragging] = useState(false);
-  const [currentRectangle, setCurrentRectangle] = useState(null); 
+  const [currentRectangle, setCurrentRectangle] = useState(null);
   const [kpis, setKpis] = useState({ queue_count: 0, occupied_tables: 0, dirty_tables: 0, clean_tables: 0 });
   const [alerts, setAlerts] = useState([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -58,7 +58,7 @@ function App() {
   const audioRef = useRef(new Audio('/alert.mp3'));
 
   // --- Initial Load ---
-  useEffect(() => { 
+  useEffect(() => {
     fetchPresets();
     fetchDashboardStats();
   }, []);
@@ -85,7 +85,7 @@ function App() {
       .then(res => res.json())
       .then(data => setDashboardStats(data))
       .catch(err => console.error("Error fetching stats:", err));
-    
+
     fetch(`${API_URL}/alerts-log?t=${t}`)
       .then(res => res.json())
       .then(data => setAlertLogs(data))
@@ -99,19 +99,19 @@ function App() {
 
     // 2. Trigger resize to wake up charts
     window.dispatchEvent(new Event('resize'));
-    
+
     // 3. Wait for redraw
     setTimeout(() => {
       window.print();
     }, 500);
   };
-  
+
   const handleResetData = async () => {
     if (!window.confirm("Are you sure? This will delete ALL customer history and stats.")) return;
     try {
       await fetch(`${API_URL}/reset-data`, { method: "POST" });
       alert("Database Reset.");
-      fetchDashboardStats(); 
+      fetchDashboardStats();
     } catch (err) {
       alert("Error resetting data.");
     }
@@ -140,7 +140,7 @@ function App() {
           setDrawingMode(null);
         }
       }
-      
+
       // Enter only works for Polygons
       if (e.key === "Enter" && drawingMode?.type === 'polygon') {
         if (currentPolygonPoints.length < 3) {
@@ -151,7 +151,7 @@ function App() {
         setRois(rois.filter(r => r.name !== drawingMode.name).concat(newRoi));
         setCurrentPolygonPoints([]);
         setDrawingMode(null);
-      } 
+      }
     };
 
     window.addEventListener("keydown", handleKey);
@@ -163,8 +163,8 @@ function App() {
     if (currentView !== 'monitoring') return;
 
     const canvas = canvasRef.current;
-    if (!canvas) return; 
-    
+    if (!canvas) return;
+
     const ctx = canvas.getContext("2d");
     const displayEl = videoDisplayRef.current;
     if (!displayEl) return;
@@ -175,7 +175,7 @@ function App() {
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    if (isAnalyzing) return; 
+    if (isAnalyzing) return;
 
     // Draw saved ROIs
     rois.forEach(roi => {
@@ -218,7 +218,7 @@ function App() {
       const { start, end } = currentRectangle;
       ctx.strokeRect(start[0] * canvas.width, start[1] * canvas.height, (end[0] - start[0]) * canvas.width, (end[1] - start[1]) * canvas.height);
     }
-    
+
   }, [rois, drawingMode, currentPolygonPoints, isDragging, currentRectangle, previewFrame, liveFrame, isAnalyzing, currentView]);
 
   // --- Drawing Handlers ---
@@ -275,7 +275,7 @@ function App() {
   const handleMouseUp = () => {
     if (!isDragging || !currentRectangle) return;
     const { start, end } = currentRectangle;
-    
+
     // Ghost Check (Size > 2%)
     const width = Math.abs(end[0] - start[0]);
     const height = Math.abs(end[1] - start[1]);
@@ -288,7 +288,7 @@ function App() {
 
     const topLeft = [Math.min(start[0], end[0]), Math.min(start[1], end[1])];
     const bottomRight = [Math.max(start[0], end[0]), Math.max(start[1], end[1])];
-    
+
     const newRoi = {
       name: getNextTableName(),
       type: 'rectangle',
@@ -316,7 +316,7 @@ function App() {
       alert(err.message);
     }
   };
-  
+
   const handleVideoUpload = (event) => {
     const file = event.target.files[0];
     if (!file) return;
@@ -341,7 +341,7 @@ function App() {
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     setPreviewFrame(canvas.toDataURL("image/jpeg"));
   };
-  
+
   const handlePresetSelect = (e) => {
     const name = e.target.value;
     setSelectedPreset(name);
@@ -374,7 +374,7 @@ function App() {
       if (data.kpis) setKpis(data.kpis);
       if (data.event === "NEW_ALERT") {
         setAlerts(a => [{ text: data.payload, id: Date.now(), type: data.type }, ...a]);
-        audioRef.current.play().catch(() => {});
+        audioRef.current.play().catch(() => { });
       }
       if (data.event === "CLEAR_QUEUE_ALERTS") {
         setAlerts(a => a.filter(x => x.type !== "QUEUE_WAIT"));
@@ -400,26 +400,26 @@ function App() {
 
   // --- RENDER ---
   return (
-    <div 
-      className={`App ${darkMode ? 'dark-mode' : ''}`} 
-      style={{ 
+    <div
+      className={`App ${darkMode ? 'dark-mode' : ''}`}
+      style={{
         filter: highContrast ? 'grayscale(100%) contrast(120%)' : 'none',
-        fontSize: `${textZoom}%` 
+        fontSize: `${textZoom}%`
       }}
     >
       <video ref={videoRef} style={{ display: "none" }} onLoadedMetadata={captureFrame} onSeeked={captureFrame} />
-      
+
       <div className="sidebar no-print">
         <h2>Menu</h2>
-        <button 
-          className={`nav-btn ${currentView === 'monitoring' ? 'active' : ''}`} 
+        <button
+          className={`nav-btn ${currentView === 'monitoring' ? 'active' : ''}`}
           onClick={() => setCurrentView('monitoring')}
           disabled={isAnalyzing}
         >
           <Video size={18} /> Monitoring
         </button>
-        <button 
-          className={`nav-btn ${currentView === 'dashboard' ? 'active' : ''}`} 
+        <button
+          className={`nav-btn ${currentView === 'dashboard' ? 'active' : ''}`}
           onClick={() => { setCurrentView('dashboard'); fetchDashboardStats(); }}
           disabled={isAnalyzing}
         >
@@ -427,7 +427,7 @@ function App() {
         </button>
 
         <hr />
-        
+
         {/* UX CONTROLS */}
         <h3>Accessibility</h3>
         <div className="ux-controls">
@@ -440,7 +440,7 @@ function App() {
           <button onClick={() => setTextZoom(120)} title="Large Text"><ZoomIn size={18} /></button>
           <button onClick={() => setTextZoom(85)} title="Small Text"><ZoomOut size={18} /></button>
           <button onClick={() => setTextZoom(100)} title="Reset Text"><RotateCcw size={18} /></button>
-          <button onClick={handleResetData} title="Reset All Data" style={{color: '#ff4d4f', borderColor: '#ff4d4f'}}><Trash2 size={18} /></button>
+          <button onClick={handleResetData} title="Reset All Data" style={{ color: '#ff4d4f', borderColor: '#ff4d4f' }}><Trash2 size={18} /></button>
         </div>
         <hr />
 
@@ -452,7 +452,7 @@ function App() {
             {selectedFile && !isAnalyzing && (
               <div className="frame-scrubber">
                 <p>Select Preview</p>
-                <input style={{width: '100%'}} type="range" min="0" max={videoRef.current?.duration || 10} step="0.5" defaultValue="0" onInput={(e) => videoRef.current.currentTime = e.target.value} />
+                <input style={{ width: '100%' }} type="range" min="0" max={videoRef.current?.duration || 10} step="0.5" defaultValue="0" onInput={(e) => videoRef.current.currentTime = e.target.value} />
               </div>
             )}
             <hr />
@@ -463,12 +463,12 @@ function App() {
             </select>
             <input type="text" placeholder="New preset name..." value={newPresetName} onChange={e => setNewPresetName(e.target.value)} />
             <button onClick={handleSavePreset} disabled={!newPresetName || rois.length === 0}>Save Preset</button>
-            <button onClick={handleClearZones} disabled={rois.length === 0} style={{marginTop: '5px', backgroundColor: '#ff4d4f'}}>
-              <Eraser size={16} style={{marginRight: '5px'}}/> Clear Drawings
+            <button onClick={handleClearZones} disabled={rois.length === 0} style={{ marginTop: '5px', backgroundColor: '#ff4d4f' }}>
+              <Eraser size={16} style={{ marginRight: '5px' }} /> Clear Drawings
             </button>
             <hr />
             <h3>Draw Zones</h3>
-            <div style={{display:'grid', gap:'5px', gridTemplateColumns:'1fr 1fr'}}>
+            <div style={{ display: 'grid', gap: '5px', gridTemplateColumns: '1fr 1fr' }}>
               <button onClick={() => startPolygonMode("Queue Zone")} disabled={!previewFrame}>Queue</button>
               <button onClick={() => startPolygonMode("Staff Zone")} disabled={!previewFrame}>Staff</button>
               <button onClick={() => startPolygonMode("Tables Area")} disabled={!previewFrame}>Table Area</button>
@@ -485,24 +485,24 @@ function App() {
       <div className="content">
         <header className="app-header">
           <h1>Restaurant FOH Monitoring System</h1>
-          
+
           {currentView === 'dashboard' && (
             <div className="print-info">
               {/* 
                 Added styling directly to span to ensure alignment, 
                 but the class 'print-only' handles the hiding/showing.
               */}
-              <span className="print-only" style={{marginBottom: '10px'}}>
+              <span className="print-only" style={{ marginBottom: '10px' }}>
                 Report Generated: {new Date().toLocaleString()}
               </span>
-              
+
               <button className="nav-btn no-print print-btn-floating" onClick={handlePrint} title="Print Report">
                 <Printer size={20} /> Print
               </button>
             </div>
           )}
         </header>
-        
+
         {/* VIEW: MONITORING */}
         {currentView === 'monitoring' && (
           <>
@@ -514,14 +514,14 @@ function App() {
             </div>
             <div className="video-display-container">
               <div className="video-display" ref={videoDisplayRef}>
-                <canvas 
-                  ref={canvasRef} 
-                  className="roi-canvas" 
+                <canvas
+                  ref={canvasRef}
+                  className="roi-canvas"
                   onClick={handleCanvasClick}
                   onMouseDown={handleMouseDown}
                   onMouseMove={handleMouseMove}
                   onMouseUp={handleMouseUp}
-                  onMouseLeave={handleMouseUp} 
+                  onMouseLeave={handleMouseUp}
                 />
                 {liveFrame ? <img src={liveFrame} alt="Live feed" /> : previewFrame ? <img src={previewFrame} alt="Preview frame" /> : <div className="placeholder">{systemMessage}</div>}
               </div>
@@ -543,7 +543,7 @@ function App() {
         {/* VIEW: DASHBOARD */}
         {currentView === 'dashboard' && dashboardStats && (
           <div className="dashboard-container fade-in">
-            <div className="stats-grid" style={{gridTemplateColumns: 'repeat(3, 1fr)'}}>
+            <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
               <div className="stat-card">
                 <div className="icon-wrapper blue"><Clock size={24} /></div>
                 <div>
@@ -559,7 +559,7 @@ function App() {
                 </div>
               </div>
               <div className="stat-card">
-                <div className="icon-wrapper blue" style={{backgroundColor:'#fff7e6', color:'#fa8c16'}}><Coffee size={24} /></div>
+                <div className="icon-wrapper blue" style={{ backgroundColor: '#fff7e6', color: '#fa8c16' }}><Coffee size={24} /></div>
                 <div>
                   <h4>Avg Table Occupancy</h4>
                   <h2>{dashboardStats.avg_table_occupancy} <span className="unit">min</span></h2>
@@ -610,64 +610,91 @@ function App() {
               </div>
             </div>
 
-            <div className="chart-card" style={{marginTop: '20px'}}>
-                <h3><Clock size={20} /> Peak Hours</h3>
-                <ResponsiveContainer width="100%" height={300}>
-                  <LineChart data={dashboardStats.peak_hour_data}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="name" />
-                    <YAxis allowDecimals={false} />
-                    <Tooltip />
-                    <Legend />
-                    <Line type="monotone" dataKey="customers" stroke="#8884d8" strokeWidth={3} activeDot={{ r: 8 }} isAnimationActive={false}/>
-                  </LineChart>
-                </ResponsiveContainer>
+            <div className="chart-card" style={{ marginTop: '20px' }}>
+              <h3><Clock size={20} /> Peak Hours</h3>
+              <ResponsiveContainer width="100%" height={300}>
+                <LineChart data={dashboardStats.peak_hour_data}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="name" />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Legend />
+                  <Line type="monotone" dataKey="customers" stroke="#8884d8" strokeWidth={3} activeDot={{ r: 8 }} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
             </div>
 
-            <div className="chart-card" style={{marginTop: '20px'}}>
-                <h3>Recent Activity Log</h3>
-                <div style={{maxHeight: '300px', overflowY: 'auto'}}>
-                    <table className="log-table">
-                        <thead>
-                            <tr>
-                                <th>Time</th>
-                                <th>Category</th>
-                                <th>Description</th>
-                                <th>Snapshot</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {alertLogs.map(log => (
-                                <tr key={log.alertID}>
-                                    <td className="time-cell">{log.timestamp.split(' ')[1]}</td>
-                                    <td><span style={{
-                                        padding: '2px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 'bold',
-                                        backgroundColor: log.alertCategory === 'MONEY' ? '#fff1f0' : (log.alertCategory === 'HAND' ? '#e6f7ff' : '#f6ffed'),
-                                        color: log.alertCategory === 'MONEY' ? '#f5222d' : (log.alertCategory === 'HAND' ? '#1890ff' : '#52c41a')
-                                    }}>{log.alertCategory}</span></td>
-                                    <td>{log.description}</td>
-                                    <td>
-                                      {log.alertCategory === 'MONEY' && log.snapshotPath ? (
-                                        <button 
-                                          className="nav-btn" 
-                                          style={{padding:'5px', width:'auto', color: 'var(--accent-blue)', border: '1px solid var(--border-color)'}} 
-                                          title="View Snapshot"
-                                          onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.snapshotPath}`)}
-                                        >
-                                          <Camera size={16} />
-                                        </button>
-                                      ) : '-'}
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
+            <div className="chart-card" style={{ marginTop: '20px' }}>
+              <h3>Recent Activity Log</h3>
+              <div style={{ maxHeight: '300px', overflowY: 'auto' }}>
+                <table className="log-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Category</th>
+                      <th>Description</th>
+                      <th>Snapshot</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {alertLogs.map(log => (
+                      <tr key={log.alertID}>
+                        <td className="time-cell">{log.timestamp.split(' ')[1]}</td>
+                        <td>
+                          <span style={{
+                            padding: '2px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 'bold',
+                            backgroundColor: log.alertCategory === 'MONEY' ? '#fff1f0' : (log.alertCategory === 'HAND' ? '#e6f7ff' : '#f6ffed'),
+                            color: log.alertCategory === 'MONEY' ? '#f5222d' : (log.alertCategory === 'HAND' ? '#1890ff' : '#52c41a')
+                          }}>
+                            {log.alertCategory}
+                          </span>
+                        </td>
+                        <td>{log.description}</td>
+                        <td>
+                          {log.alertCategory === 'MONEY' ? (
+                            <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+
+                              {/* 1. Detection Snapshot Button */}
+                              {log.snapshotPath ? (
+                                <button
+                                  className="nav-btn"
+                                  style={{ padding: '5px', width: 'auto', color: 'var(--accent-blue)', border: '1px solid var(--border-color)' }}
+                                  title="View Detection Snapshot"
+                                  onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.snapshotPath}`)}
+                                >
+                                  <Camera size={16} />
+                                </button>
+                              ) : (
+                                <span style={{ fontSize: '10px', color: '#ccc', marginRight: '5px' }}>No Det.</span>
+                              )}
+
+                              {/* 2. Removal Snapshot Button */}
+                              {log.endSnapshotPath ? (
+                                <button
+                                  className="nav-btn"
+                                  style={{ padding: '5px', width: 'auto', color: '#52c41a', border: '1px solid var(--border-color)' }}
+                                  title="View Removal Snapshot"
+                                  onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.endSnapshotPath}`)}
+                                >
+                                  <Eraser size={16} />
+                                </button>
+                              ) : (
+                                <span style={{ fontSize: '10px', color: '#ccc' }}>No Rem.</span>
+                              )}
+
+                            </div>
+                          ) : '-'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            
+
             {/* PRINT FOOTER */}
             <footer className="print-footer">
-              <hr/>
+              <hr />
               <p>Report Generated: {new Date().toLocaleString()}</p>
             </footer>
           </div>
@@ -678,8 +705,8 @@ function App() {
       {selectedImage && (
         <div className="modal-overlay" onClick={() => setSelectedImage(null)}>
           <div className="modal-content" onClick={e => e.stopPropagation()}>
-            <button className="close-btn" onClick={() => setSelectedImage(null)}><X size={24}/></button>
-            <img src={selectedImage} alt="Alert Snapshot" style={{maxWidth:'100%', maxHeight:'80vh', borderRadius: '8px'}} />
+            <button className="close-btn" onClick={() => setSelectedImage(null)}><X size={24} /></button>
+            <img src={selectedImage} alt="Alert Snapshot" style={{ maxWidth: '100%', maxHeight: '80vh', borderRadius: '8px' }} />
           </div>
         </div>
       )}
