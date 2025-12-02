@@ -412,106 +412,102 @@ hr {
 /* --- PRINT LAYOUT FIX --- */
 @media print {
   @page {
-    size: A4 portrait;
+    size: landscape;
     margin: 10mm;
   }
 
-  body {
-    background-color: white !important;
-    zoom: 1;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+  /* 1. Global Hide - Hide Sidebars, controls, buttons */
+  .sidebar, 
+  .ux-controls, 
+  .nav-btn, 
+  .print-btn-floating, 
+  .frame-scrubber, 
+  video,
+  .section-header button { /* Hide the section header print buttons */
+    display: none !important;
   }
-
-  /* 1. Reset Global Layout */
-  .App, .content, .dashboard-container {
-    display: block !important;
+  
+  /* 2. Reset Layout Scaffolding to allow full expansion */
+  html, body, .App, .content, .dashboard-container {
     height: auto !important;
-    width: 100% !important;
     overflow: visible !important;
-    background-color: white !important;
-    color: black !important;
+    width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+    position: relative !important;
   }
 
-  /* 2. Hide Non-Print Elements */
-  .sidebar, .no-print, .frame-scrubber, .ux-controls, .print-btn-floating {
+  .content {
+    display: block !important; /* Remove flexbox constraints */
+  }
+
+  /* 3. EXPAND SCROLLABLE AREAS (Fixes the "Cut off bottom" issue) */
+  .dashboard-container {
+    transform: none !important; /* Remove scale to allow natural flow */
+    overflow-y: visible !important;
+  }
+
+  /* Expand the log table so all rows print, not just the scrollable 300px */
+  .log-section-container div[style*="max-height"] {
+    max-height: none !important;
+    overflow-y: visible !important;
+  }
+
+  /* 4. SECTION PRINTING LOGIC */
+  
+  /* DEFAULT: If we are printing a specific section, hide EVERYTHING first */
+  body[class*="print-section-"] .app-header,
+  body[class*="print-section-"] .print-footer,
+  body[class*="print-section-"] .dashboard-container > * {
     display: none !important;
   }
 
-  /* 3. Show Date */
-  .print-only {
-    display: block !important;
-    text-align: right;
-    font-size: 12px;
-    color: #555;
-    margin-bottom: 20px;
+  /* --- SPECIFIC VIEWS --- */
+
+  /* A. Metrics/Stats Only */
+  body.print-section-stats .dashboard-container .stats-grid {
+    display: grid !important;
+    position: absolute; top: 0; left: 0; width: 100%;
   }
 
-  /* 4. Layout Blocks */
-  .stats-grid, .charts-grid {
-    display: block !important;
-    width: 100% !important;
+  /* B. Charts Section (All) */
+  body.print-section-charts .dashboard-container .charts-grid {
+    display: grid !important;
+    position: absolute; top: 0; left: 0; width: 100%;
   }
 
-  /* 5. THE CARD CONTAINER (The Jail) */
-  .chart-card, .stat-card {
-    position: relative !important; 
+  /* C. INDIVIDUAL CHARTS (New) */
+  /* Gender Only */
+  body.print-section-chart-gender .dashboard-container .chart-card.print-target-gender {
     display: block !important;
-    width: 100% !important;
+    position: absolute; top: 0; left: 0; width: 100%;
     page-break-inside: avoid;
-    border: 1px solid #ddd;
-    box-shadow: none !important;
-    margin-bottom: 15px; 
-    background: white !important;
-    overflow: hidden !important; 
-
-    /* --- PLAY WITH CARD HEIGHT HERE --- */
-    height: 320px !important; /* Total height of the white box */
   }
   
-  /* Ensure the title inside the card is visible and at the top */
-  .chart-card h3 {
-    position: absolute !important;
-    top: 10px !important;
-    left: 20px !important;
-    z-index: 10 !important;
-    margin: 0 !important;
-  }
-
-  /* 6. THE CHART ITSELF */
-  .recharts-responsive-container {
-    position: absolute !important;
-    left: 0 !important;
-    width: 100% !important;
-
-    /* --- PLAY WITH CHART POSITION HERE --- */
-    top: 50px !important;    /* Pushes chart DOWN so it doesn't cover title */
-    height: 250px !important; /* Height of the chart bars/pie itself */
-  }
-
-  /* 7. Text Colors & Legend */
-  .recharts-text {
-    fill: black !important;
-    font-size: 12px !important;
-  }
-  
-  .recharts-legend-wrapper {
-    position: absolute !important;
-    bottom: 5px !important; /* Force legend to bottom of card */
-    width: 100% !important; 
-    text-align: center !important;
-  }
-
-  /* 8. Footer */
-  .print-footer {
+  /* Age Only */
+  body.print-section-chart-age .dashboard-container .chart-card.print-target-age {
     display: block !important;
-    position: fixed;
-    bottom: 0;
-    width: 100%;
-    text-align: center;
-    font-size: 10px;
-    color: #888;
+    position: absolute; top: 0; left: 0; width: 100%;
+    page-break-inside: avoid;
+  }
+
+  /* Peak Hours Only */
+  body.print-section-chart-peak .dashboard-container .chart-card.print-target-peak {
+    display: block !important;
+    position: absolute; top: 0; left: 0; width: 100%;
+    page-break-inside: avoid;
+  }
+
+  /* D. Logs Only */
+  body.print-section-logs .dashboard-container .log-section-container {
+    display: block !important;
+    position: absolute; top: 0; left: 0; width: 100%;
+  }
+
+  /* 5. Visual Fixes */
+  .chart-card, .stat-card {
+    box-shadow: none !important; /* Clean look */
+    border: 1px solid #ddd;
+    page-break-inside: avoid; /* Prevent charts from cutting in half */
   }
 }
