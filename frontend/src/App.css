@@ -158,16 +158,18 @@ hr {
 
 /* FIX 4: Header Title is ALWAYS Black, no white block */
 .app-header {
-  padding: 10px;
+  position: relative;
+  /* Removed white background for clean center text */
+  background-color: transparent; 
+  padding: 15px;
   margin-bottom: 20px;
 }
 
 .app-header h1 {
   text-align: center;
   margin: 0;
-  font-size: 28px;
-  flex-shrink: 0; 
-  color: #000000 !important; /* Forces Black */
+  font-size: 32px;
+  color: #000000 !important; /* Force Black */
 }
 
 /* --- KPI Cards --- */
@@ -346,4 +348,99 @@ hr {
   color: var(--text-color);
   opacity: 0.7; /* Makes it slightly dimmer but still readable */
   font-variant-numeric: tabular-nums;
+}
+.print-btn-floating {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: auto !important;
+  background-color: white !important;
+  border: 1px solid #ccc !important;
+  border-radius: 8px;
+  padding: 8px 12px !important;
+}
+
+/* --- PRINT LAYOUT FIX --- */
+@media print {
+  @page {
+    size: auto;
+    margin: 10mm;
+  }
+
+  body {
+    background-color: white;
+    /* Scale down slightly to fit graphs better */
+    zoom: 0.8; 
+  }
+
+  .sidebar, .no-print, .frame-scrubber, .ux-controls {
+    display: none !important;
+  }
+
+  .App, .content, .dashboard-container {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
+    background-color: white !important;
+    color: black !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Force Charts to be smaller so they don't break pages */
+  .recharts-responsive-container {
+    height: 250px !important; /* Fixed height for print */
+  }
+
+  .chart-card, .stat-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: 1px solid #ddd;
+    box-shadow: none;
+    margin-bottom: 15px;
+  }
+
+  /* Footer Logic */
+  .print-footer {
+    display: block !important;
+    margin-top: 30px;
+    text-align: center;
+    font-size: 12px;
+    color: #666;
+  }
+}
+
+.print-footer {
+  display: none; /* Hide normally */
+}
+
+/* --- Modal Styles --- */
+.modal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0, 0, 0, 0.8);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+}
+
+.modal-content {
+  background: white;
+  padding: 10px;
+  border-radius: 8px;
+  position: relative;
+  max-width: 90%;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+}
+
+.close-btn {
+  position: absolute;
+  top: -40px;
+  right: 0;
+  background: transparent;
+  color: white;
+  border: none;
+  cursor: pointer;
 }

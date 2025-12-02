@@ -25,7 +25,6 @@ def main():
 
     if conn is not None:
         print("--- Cleaning up old schema (Reconstruction) ---")
-        # Drop tables to ensure clean reconstruction
         execute_sql(conn, "DROP TABLE IF EXISTS EventLog")
         execute_sql(conn, "DROP TABLE IF EXISTS AlertLog")
         execute_sql(conn, "DROP TABLE IF EXISTS MoneyTypes")
@@ -36,7 +35,6 @@ def main():
 
         print("--- Creating Tables ---")
 
-        # 1. UNCHANGED TABLES
         sql_create_presets_table = """
         CREATE TABLE IF NOT EXISTS Presets (
             presetID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -72,7 +70,6 @@ def main():
         );
         """
 
-        # 2. MONEY TYPES
         sql_create_money_types = """
         CREATE TABLE IF NOT EXISTS MoneyTypes ( 
             moneyTypeID INTEGER PRIMARY KEY AUTOINCREMENT, 
@@ -80,22 +77,20 @@ def main():
         );
         """
 
-        # 3. UPDATED DETAIL TABLES (Start/End Time)
-
-        # A. Unattended Money
+        # MODIFIED: Added endSnapshotPath
         sql_create_money_log = """
         CREATE TABLE IF NOT EXISTS UnattendedMoneyLog (
             moneyLogID INTEGER PRIMARY KEY AUTOINCREMENT,
             moneyTypeID INTEGER,
             detectedItems TEXT,
             snapshotPath TEXT,
+            endSnapshotPath TEXT,
             startTime TEXT NOT NULL,
             endTime TEXT,
             FOREIGN KEY (moneyTypeID) REFERENCES MoneyTypes (moneyTypeID)
         );
         """
 
-        # B. Table Status
         sql_create_table_log = """
         CREATE TABLE IF NOT EXISTS TableStatusLog (
             tableLogID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,7 +101,6 @@ def main():
         );
         """
 
-        # C. Hand Raise
         sql_create_hand_log = """
         CREATE TABLE IF NOT EXISTS HandRaiseLog (
             handLogID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -116,7 +110,6 @@ def main():
         );
         """
 
-        # D. Queue Wait Time
         sql_create_queue_log = """
         CREATE TABLE IF NOT EXISTS QueueWaitLog (
             queueLogID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -127,7 +120,6 @@ def main():
         );
         """
 
-        # 4. MASTER ALERT LOG
         sql_create_alert_log = """
         CREATE TABLE IF NOT EXISTS AlertLog ( 
             alertID TEXT PRIMARY KEY, 
@@ -139,7 +131,6 @@ def main():
         );
         """
 
-        # --- EXECUTE CREATION ---
         execute_sql(conn, sql_create_presets_table)
         execute_sql(conn, sql_create_area_table)
         execute_sql(conn, sql_create_customer_table)
@@ -151,7 +142,6 @@ def main():
         execute_sql(conn, sql_create_queue_log)
         execute_sql(conn, sql_create_alert_log)
 
-        # --- POPULATE DATA ---
         cursor = conn.cursor()
         currencies = [('MYR',), ('DOLLAR',), ('PESO',), ('MIXED',)]
         cursor.executemany("INSERT OR IGNORE INTO MoneyTypes (typeName) VALUES (?)", currencies)

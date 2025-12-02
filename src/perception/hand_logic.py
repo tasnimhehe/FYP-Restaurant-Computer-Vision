@@ -34,7 +34,7 @@ class HandRaiseProcessor:
 
         try:
             # 1. Detect (Class 0 is hand_raised)
-            results = self.model.predict(frame, verbose=False, conf=0.15, classes=[0])[0] 
+            results = self.model.predict(frame, verbose=False, conf=0.50, classes=[0])[0] 
             detections = sv.Detections.from_ultralytics(results)
 
             current_hand_keys = set()
