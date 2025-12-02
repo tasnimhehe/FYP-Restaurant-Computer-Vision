@@ -234,8 +234,24 @@ def get_recent_alerts(limit=50):
     cursor = conn.cursor()
     alerts = []
     try:
-        cursor.execute("SELECT * FROM AlertLog ORDER BY timestamp DESC LIMIT ?", (limit,))
+        # Join AlertLog with UnattendedMoneyLog to get snapshotPath
+        # We use LEFT JOIN because not all alerts are money alerts
+        sql = """
+            SELECT 
+                A.alertID, 
+                A.alertCategory, 
+                A.description, 
+                A.timestamp,
+                M.snapshotPath
+            FROM AlertLog AS A
+            LEFT JOIN UnattendedMoneyLog AS M 
+            ON A.referenceID = M.moneyLogID AND A.alertCategory = 'MONEY'
+            ORDER BY A.timestamp DESC 
+            LIMIT ?
+        """
+        cursor.execute(sql, (limit,))
         rows = cursor.fetchall()
-        for row in rows: alerts.append(dict(row))
+        for row in rows:
+            alerts.append(dict(row))
     finally: conn.close()
     return alerts

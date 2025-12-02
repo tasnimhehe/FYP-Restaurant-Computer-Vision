@@ -6,6 +6,7 @@ import shutil
 from typing import List, Dict, Any
 from fastapi import FastAPI, UploadFile, File, BackgroundTasks, WebSocket, WebSocketDisconnect, Form, Body
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles # NEW IMPORT
 
 # Ensure we can find the src module
 sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
@@ -31,7 +32,6 @@ class ConnectionManager:
 manager = ConnectionManager()
 app = FastAPI(title="Restaurant Monitoring API")
 
-# Allow Frontend to talk to Backend
 app.add_middleware(
     CORSMiddleware, 
     allow_origins=["http://localhost:3000"], 
@@ -39,6 +39,13 @@ app.add_middleware(
     allow_methods=["*"], 
     allow_headers=["*"]
 )
+
+# --- MOUNT STATIC FILES FOR SCREENSHOTS ---
+# This allows access to http://localhost:8000/screenshots/money/image.jpg
+screenshots_path = os.path.join(os.path.dirname(__file__), "screenshots")
+if not os.path.exists(screenshots_path):
+    os.makedirs(screenshots_path)
+app.mount("/screenshots", StaticFiles(directory=screenshots_path), name="screenshots")
 
 # --- BASE ENDPOINTS ---
 @app.get("/")
@@ -84,12 +91,10 @@ async def upload_and_process_video(
     preset_name: str = Form(...),
     video_file: UploadFile = File(...)
 ):
-    # Save video temporarily
     temp_video_path = f"temp_{video_file.filename}"
     with open(temp_video_path, "wb") as buffer:
         shutil.copyfileobj(video_file.file, buffer)
     
-    # Run analysis in background so API doesn't freeze
     background_tasks.add_task(
         run_detection.run_tracking_on_video, 
         video_path=temp_video_path, 

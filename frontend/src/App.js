@@ -5,13 +5,12 @@ import {
 } from 'recharts';
 import { 
   LayoutDashboard, Video, Users, Clock, UserCircle, 
-  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw, Trash2, Coffee 
+  Sun, Moon, Eye, EyeOff, ZoomIn, ZoomOut, RotateCcw, Trash2, Coffee, Printer, Camera, X 
 } from 'lucide-react';
 import './App.css';
 
 const API_URL = "http://127.0.0.1:8000";
 
-// --- Colors ---
 const ZONE_COLORS = {
   'Queue Zone': '#FFD700',   // Gold
   'Staff Zone': '#00FF00',   // Green
@@ -33,6 +32,7 @@ function App() {
   // --- Dashboard State ---
   const [dashboardStats, setDashboardStats] = useState(null);
   const [alertLogs, setAlertLogs] = useState([]);
+  const [selectedImage, setSelectedImage] = useState(null); // For Snapshot Popup
 
   // --- Monitoring State ---
   const [rois, setRois] = useState([]);
@@ -92,6 +92,22 @@ function App() {
       .then(res => res.json())
       .then(data => setAlertLogs(data))
       .catch(err => console.error("Error fetching alerts:", err));
+  };
+
+  // --- Handlers ---
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleResetData = async () => {
+    if (!window.confirm("Are you sure? This will delete ALL customer history and stats.")) return;
+    try {
+      await fetch(`${API_URL}/reset-data`, { method: "POST" });
+      alert("Database Reset.");
+      fetchDashboardStats(); 
+    } catch (err) {
+      alert("Error resetting data.");
+    }
   };
 
   // --- Keyboard Handling (Drawing) ---
@@ -182,7 +198,7 @@ function App() {
     
   }, [rois, drawingMode, currentPolygonPoints, isDragging, currentRectangle, previewFrame, liveFrame, isAnalyzing, currentView]);
 
-  // --- Handlers ---
+  // --- Drawing Handlers ---
   const getNextTableName = () => {
     const tableNumbers = rois
       .filter(r => r.name.startsWith("Table "))
@@ -278,23 +294,17 @@ function App() {
     if (videoRef.current) videoRef.current.src = videoURL;
   };
 
-  // --- RESOLUTION FIX: Capture at 1280px ---
   const captureFrame = () => {
     if (!videoRef.current) return;
     const video = videoRef.current;
-    
     const targetWidth = 1280;
-    // Calculate aspect ratio to keep height proportional
     const aspectRatio = video.videoHeight / video.videoWidth;
     const targetHeight = targetWidth * aspectRatio;
-
     const canvas = document.createElement("canvas");
     canvas.width = targetWidth;
     canvas.height = targetHeight;
-    
     const ctx = canvas.getContext("2d");
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    
     setPreviewFrame(canvas.toDataURL("image/jpeg"));
   };
   
@@ -303,17 +313,6 @@ function App() {
     setSelectedPreset(name);
     setNewPresetName(name);
     fetchRoisForPreset(name);
-  };
-
-  const handleResetData = async () => {
-    if (!window.confirm("Are you sure? This will delete ALL customer history and stats.")) return;
-    try {
-      await fetch(`${API_URL}/reset-data`, { method: "POST" });
-      alert("Database Reset.");
-      fetchDashboardStats(); 
-    } catch (err) {
-      alert("Error resetting data.");
-    }
   };
 
   const handleStartAnalysis = (mode) => {
@@ -362,8 +361,7 @@ function App() {
     if (!totalSeconds) return "0s";
     const m = Math.floor(totalSeconds / 60);
     const s = Math.floor(totalSeconds % 60);
-    if (m > 0) return `${m}m ${s}s`;
-    return `${s}s`;
+    return m > 0 ? `${m}m ${s}s` : `${s}s`;
   };
 
   // --- RENDER ---
@@ -377,7 +375,8 @@ function App() {
     >
       <video ref={videoRef} style={{ display: "none" }} onLoadedMetadata={captureFrame} onSeeked={captureFrame} />
       
-      <div className="sidebar">
+      {/* SIDEBAR */}
+      <div className="sidebar no-print">
         <h2>Menu</h2>
         <button 
           className={`nav-btn ${currentView === 'monitoring' ? 'active' : ''}`} 
@@ -396,7 +395,7 @@ function App() {
 
         <hr />
         
-        {/* --- UX CONTROLS --- */}
+        {/* UX CONTROLS */}
         <h3>Accessibility</h3>
         <div className="ux-controls">
           <button onClick={() => setDarkMode(!darkMode)} title="Toggle Dark Mode">
@@ -405,21 +404,10 @@ function App() {
           <button onClick={() => setHighContrast(!highContrast)} title="B&W Mode">
             {highContrast ? <Eye size={18} /> : <EyeOff size={18} />}
           </button>
-          
-          <button onClick={() => setTextZoom(120)} title="Large Text">
-            <ZoomIn size={18} />
-          </button>
-          <button onClick={() => setTextZoom(85)} title="Small Text">
-            <ZoomOut size={18} />
-          </button>
-          <button onClick={() => setTextZoom(100)} title="Reset Text">
-            <RotateCcw size={18} />
-          </button>
-
-          {/* Reset Data Button */}
-          <button onClick={handleResetData} title="Reset All Data" style={{color: '#ff4d4f', borderColor: '#ff4d4f'}}>
-            <Trash2 size={18} />
-          </button>
+          <button onClick={() => setTextZoom(120)} title="Large Text"><ZoomIn size={18} /></button>
+          <button onClick={() => setTextZoom(85)} title="Small Text"><ZoomOut size={18} /></button>
+          <button onClick={() => setTextZoom(100)} title="Reset Text"><RotateCcw size={18} /></button>
+          <button onClick={handleResetData} title="Reset All Data" style={{color: '#ff4d4f', borderColor: '#ff4d4f'}}><Trash2 size={18} /></button>
         </div>
         <hr />
 
@@ -447,10 +435,7 @@ function App() {
             <div style={{display:'grid', gap:'5px', gridTemplateColumns:'1fr 1fr'}}>
               <button onClick={() => startPolygonMode("Queue Zone")} disabled={!previewFrame}>Queue</button>
               <button onClick={() => startPolygonMode("Staff Zone")} disabled={!previewFrame}>Staff</button>
-              
-              {/* Button Renamed */}
               <button onClick={() => startPolygonMode("Tables Area")} disabled={!previewFrame}>Table Area</button>
-              
               <button onClick={() => startRectangleMode("Table")} disabled={!previewFrame}>+Table</button>
             </div>
             <hr />
@@ -462,9 +447,17 @@ function App() {
       </div>
 
       <div className="content">
-        <header className="app-header"><h1>Restaurant FOH Monitoring System</h1></header>
+        {/* HEADER */}
+        <header className="app-header">
+          <h1>Restaurant FOH Monitoring System</h1>
+          {currentView === 'dashboard' && (
+            <button className="nav-btn no-print print-btn-floating" onClick={handlePrint} title="Print Report">
+              <Printer size={20} /> Print
+            </button>
+          )}
+        </header>
         
-        {/* VIEW: MONITORING */}
+        {/* MONITORING VIEW */}
         {currentView === 'monitoring' && (
           <>
             <div className="kpi-container">
@@ -501,35 +494,24 @@ function App() {
           </>
         )}
 
-        {/* VIEW: DASHBOARD */}
+        {/* DASHBOARD VIEW */}
         {currentView === 'dashboard' && dashboardStats && (
           <div className="dashboard-container fade-in">
-            {/* Row 1: Stat Cards */}
             <div className="stats-grid" style={{gridTemplateColumns: 'repeat(3, 1fr)'}}>
               <div className="stat-card">
                 <div className="icon-wrapper blue"><Clock size={24} /></div>
-                <div>
-                  <h4>Avg Queue Wait</h4>
-                  <h2>{formatSeconds(dashboardStats.avg_service_time)}</h2>
-                </div>
+                <div><h4>Avg Queue Wait</h4><h2>{formatSeconds(dashboardStats.avg_service_time)}</h2></div>
               </div>
               <div className="stat-card">
                 <div className="icon-wrapper green"><Users size={24} /></div>
-                <div>
-                  <h4>Total Customers</h4>
-                  <h2>{dashboardStats.total_customers}</h2>
-                </div>
+                <div><h4>Total Customers</h4><h2>{dashboardStats.total_customers}</h2></div>
               </div>
               <div className="stat-card">
                 <div className="icon-wrapper blue" style={{backgroundColor:'#fff7e6', color:'#fa8c16'}}><Coffee size={24} /></div>
-                <div>
-                  <h4>Avg Table Occupancy</h4>
-                  <h2>{dashboardStats.avg_table_occupancy} <span className="unit">min</span></h2>
-                </div>
+                <div><h4>Avg Table Occupancy</h4><h2>{dashboardStats.avg_table_occupancy} <span className="unit">min</span></h2></div>
               </div>
             </div>
 
-            {/* Row 2: Demographics */}
             <div className="charts-grid">
               <div className="chart-card">
                 <h3><UserCircle size={20} /> Gender Demographics</h3>
@@ -572,7 +554,6 @@ function App() {
               </div>
             </div>
 
-            {/* Row 3: Peak Hour (NEW) */}
             <div className="chart-card" style={{marginTop: '20px'}}>
                 <h3><Clock size={20} /> Peak Hours</h3>
                 <ResponsiveContainer width="100%" height={300}>
@@ -587,17 +568,17 @@ function App() {
                 </ResponsiveContainer>
             </div>
 
-            {/* Row 4: Alert Log (Bottom) */}
+            {/* ALERT LOG TABLE */}
             <div className="chart-card" style={{marginTop: '20px'}}>
                 <h3>Recent Activity Log</h3>
                 <div style={{maxHeight: '300px', overflowY: 'auto'}}>
-                    {/* Using CSS Classes for Dark Mode Compatibility */}
                     <table className="log-table">
                         <thead>
                             <tr>
-                                <th style={{width: '100px'}}>Time</th>
-                                <th style={{width: '120px'}}>Category</th>
+                                <th>Time</th>
+                                <th>Category</th>
                                 <th>Description</th>
+                                <th>Snapshot</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -610,15 +591,44 @@ function App() {
                                         color: log.alertCategory === 'MONEY' ? '#f5222d' : (log.alertCategory === 'HAND' ? '#1890ff' : '#52c41a')
                                     }}>{log.alertCategory}</span></td>
                                     <td>{log.description}</td>
+                                    <td>
+                                      {/* POPUP ICON */}
+                                      {log.alertCategory === 'MONEY' && log.snapshotPath ? (
+                                        <button 
+                                          className="nav-btn" 
+                                          style={{padding:'5px', width:'auto', color: 'var(--accent-blue)', border: '1px solid var(--border-color)'}} 
+                                          title="View Snapshot"
+                                          onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.snapshotPath}`)}
+                                        >
+                                          <Camera size={16} />
+                                        </button>
+                                      ) : '-'}
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>
                     </table>
                 </div>
             </div>
+            
+            {/* PRINT FOOTER */}
+            <footer className="print-footer">
+              <hr/>
+              <p>Report Generated: {new Date().toLocaleString()}</p>
+            </footer>
           </div>
         )}
       </div>
+
+      {/* SNAPSHOT MODAL */}
+      {selectedImage && (
+        <div className="modal-overlay" onClick={() => setSelectedImage(null)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()}>
+            <button className="close-btn" onClick={() => setSelectedImage(null)}><X size={24}/></button>
+            <img src={selectedImage} alt="Alert Snapshot" style={{maxWidth:'100%', maxHeight:'80vh', borderRadius: '8px'}} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
