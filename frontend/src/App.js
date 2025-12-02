@@ -93,8 +93,19 @@ function App() {
   };
 
   // --- Handlers ---
-  const handlePrint = () => { window.print(); };
+  const handlePrint = () => {
+    // 1. Scroll to top (Helps chart positioning)
+    window.scrollTo(0, 0);
 
+    // 2. Trigger resize to wake up charts
+    window.dispatchEvent(new Event('resize'));
+    
+    // 3. Wait for redraw
+    setTimeout(() => {
+      window.print();
+    }, 500);
+  };
+  
   const handleResetData = async () => {
     if (!window.confirm("Are you sure? This will delete ALL customer history and stats.")) return;
     try {
@@ -474,9 +485,17 @@ function App() {
       <div className="content">
         <header className="app-header">
           <h1>Restaurant FOH Monitoring System</h1>
+          
           {currentView === 'dashboard' && (
             <div className="print-info">
-              <span className="print-only">Report Generated: {new Date().toLocaleString()}</span>
+              {/* 
+                Added styling directly to span to ensure alignment, 
+                but the class 'print-only' handles the hiding/showing.
+              */}
+              <span className="print-only" style={{marginBottom: '10px'}}>
+                Report Generated: {new Date().toLocaleString()}
+              </span>
+              
               <button className="nav-btn no-print print-btn-floating" onClick={handlePrint} title="Print Report">
                 <Printer size={20} /> Print
               </button>
@@ -561,6 +580,7 @@ function App() {
                       paddingAngle={5}
                       dataKey="value"
                       label
+                      isAnimationActive={false}
                     >
                       {dashboardStats.gender_data.map((entry, index) => (
                         <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
@@ -580,7 +600,7 @@ function App() {
                     <XAxis dataKey="name" />
                     <YAxis allowDecimals={false} />
                     <Tooltip />
-                    <Bar dataKey="value" fill="#8884d8">
+                    <Bar dataKey="value" fill="#8884d8" isAnimationActive={false}>
                       {dashboardStats.age_data.map((entry, index) => (
                         <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
                       ))}
@@ -599,7 +619,7 @@ function App() {
                     <YAxis allowDecimals={false} />
                     <Tooltip />
                     <Legend />
-                    <Line type="monotone" dataKey="customers" stroke="#8884d8" strokeWidth={3} activeDot={{ r: 8 }} />
+                    <Line type="monotone" dataKey="customers" stroke="#8884d8" strokeWidth={3} activeDot={{ r: 8 }} isAnimationActive={false}/>
                   </LineChart>
                 </ResponsiveContainer>
             </div>
