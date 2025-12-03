@@ -93,16 +93,17 @@ function App() {
   };
 
   // --- Handlers ---
-  const handlePrint = () => {
-    // 1. Scroll to top (Helps chart positioning)
+  const handlePrint = (section = 'full') => {
     window.scrollTo(0, 0);
-
-    // 2. Trigger resize to wake up charts
+    if (section !== 'full') {
+        document.body.classList.add(`print-section-${section}`);
+    }
     window.dispatchEvent(new Event('resize'));
-    
-    // 3. Wait for redraw
     setTimeout(() => {
       window.print();
+      if (section !== 'full') {
+        document.body.classList.remove(`print-section-${section}`);
+      }
     }, 500);
   };
   
@@ -117,7 +118,26 @@ function App() {
     }
   };
 
-  // NEW: Clear All Drawn Zones
+  const handleDeletePreset = async () => {
+    if (!selectedPreset) return;
+    if (!window.confirm(`Are you sure you want to delete "${selectedPreset}"? This cannot be undone.`)) return;
+
+    try {
+      const res = await fetch(`${API_URL}/presets/${selectedPreset}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.status === 'success') {
+        alert("Deleted successfully.");
+        setSelectedPreset(""); 
+        setRois([]); 
+        fetchPresets(); 
+      } else {
+        alert("Error: " + data.message);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   const handleClearZones = () => {
     if (rois.length === 0) return;
     if (window.confirm("Clear all drawn zones? This cannot be undone.")) {
@@ -128,10 +148,9 @@ function App() {
     }
   };
 
-  // --- Keyboard Handling (Drawing) ---
+  // --- Keyboard Handling ---
   useEffect(() => {
     const handleKey = (e) => {
-      // Allow ESC to cancel current drawing OR clear selection
       if (e.key === "Escape") {
         if (drawingMode || currentPolygonPoints.length > 0 || currentRectangle) {
           setCurrentPolygonPoints([]);
@@ -141,7 +160,6 @@ function App() {
         }
       }
       
-      // Enter only works for Polygons
       if (e.key === "Enter" && drawingMode?.type === 'polygon') {
         if (currentPolygonPoints.length < 3) {
           alert("A polygon needs at least 3 points.");
@@ -177,7 +195,6 @@ function App() {
 
     if (isAnalyzing) return; 
 
-    // Draw saved ROIs
     rois.forEach(roi => {
       const color = ZONE_COLORS[roi.name] || ZONE_COLORS.default_table;
       ctx.strokeStyle = color;
@@ -200,7 +217,6 @@ function App() {
       }
     });
 
-    // Draw active polygon
     if (drawingMode?.type === 'polygon' && currentPolygonPoints.length > 0) {
       const color = ZONE_COLORS[drawingMode.name] || '#FFFFFF';
       ctx.strokeStyle = color;
@@ -211,7 +227,6 @@ function App() {
       ctx.stroke();
     }
 
-    // Draw active rectangle
     if (isDragging && currentRectangle) {
       ctx.strokeStyle = ZONE_COLORS.default_table;
       ctx.lineWidth = 1;
@@ -235,13 +250,11 @@ function App() {
     if (!previewFrame) return alert("Select a preview frame first.");
     setDrawingMode({ type: 'polygon', name });
     setCurrentPolygonPoints([]);
-    alert(`Drawing '${name}'.\n• Click to add points\n• Press ENTER to save\n• Press ESC to cancel`);
   };
 
   const startRectangleMode = (baseName) => {
     if (!previewFrame) return alert("Select a preview frame first.");
     setDrawingMode({ type: 'rectangle', baseName });
-    alert(`Drawing '${baseName}'.\n• Click and drag to draw a rectangle.\n• Release to save.\n• Press ESC to cancel.`);
   };
 
   const handleCanvasClick = (e) => {
@@ -276,14 +289,13 @@ function App() {
     if (!isDragging || !currentRectangle) return;
     const { start, end } = currentRectangle;
     
-    // Ghost Check (Size > 2%)
     const width = Math.abs(end[0] - start[0]);
     const height = Math.abs(end[1] - start[1]);
 
     if (width < 0.02 || height < 0.02) {
       setIsDragging(false);
       setCurrentRectangle(null);
-      return; // Ignore tiny clicks
+      return; 
     }
 
     const topLeft = [Math.min(start[0], end[0]), Math.min(start[1], end[1])];
@@ -437,10 +449,14 @@ function App() {
           <button onClick={() => setHighContrast(!highContrast)} title="B&W Mode">
             {highContrast ? <Eye size={18} /> : <EyeOff size={18} />}
           </button>
+          
           <button onClick={() => setTextZoom(120)} title="Large Text"><ZoomIn size={18} /></button>
           <button onClick={() => setTextZoom(85)} title="Small Text"><ZoomOut size={18} /></button>
           <button onClick={() => setTextZoom(100)} title="Reset Text"><RotateCcw size={18} /></button>
-          <button onClick={handleResetData} title="Reset All Data" style={{color: '#ff4d4f', borderColor: '#ff4d4f'}}><Trash2 size={18} /></button>
+
+          <button onClick={handleResetData} title="Reset All Data" style={{color: '#ff4d4f', borderColor: '#ff4d4f'}}>
+            <Trash2 size={18} />
+          </button>
         </div>
         <hr />
 
@@ -457,10 +473,27 @@ function App() {
             )}
             <hr />
             <h3>ROI Presets</h3>
-            <select onChange={handlePresetSelect} value={selectedPreset}>
-              <option value="">-- Load a Preset --</option>
-              {presets.map(name => <option key={name} value={name}>{name}</option>)}
-            </select>
+            
+            <div style={{display: 'flex', gap: '5px', marginBottom: '5px'}}>
+              <select 
+                onChange={handlePresetSelect} 
+                value={selectedPreset} 
+                style={{flexGrow: 1}}
+              >
+                <option value="">-- Load a Preset --</option>
+                {presets.map(name => <option key={name} value={name}>{name}</option>)}
+              </select>
+              
+              <button 
+                onClick={handleDeletePreset} 
+                disabled={!selectedPreset}
+                title="Delete this preset"
+                style={{width: 'auto', backgroundColor: '#ff4d4f', padding: '0 10px'}}
+              >
+                <X size={16} color="white" />
+              </button>
+            </div>
+
             <input type="text" placeholder="New preset name..." value={newPresetName} onChange={e => setNewPresetName(e.target.value)} />
             <button onClick={handleSavePreset} disabled={!newPresetName || rois.length === 0}>Save Preset</button>
             <button onClick={handleClearZones} disabled={rois.length === 0} style={{marginTop: '5px', backgroundColor: '#ff4d4f'}}>
@@ -488,16 +521,9 @@ function App() {
           
           {currentView === 'dashboard' && (
             <div className="print-info">
-              {/* 
-                Added styling directly to span to ensure alignment, 
-                but the class 'print-only' handles the hiding/showing.
-              */}
-              <span className="print-only" style={{marginBottom: '10px'}}>
-                Report Generated: {new Date().toLocaleString()}
-              </span>
-              
-              <button className="nav-btn no-print print-btn-floating" onClick={handlePrint} title="Print Report">
-                <Printer size={20} /> Print
+              <span className="print-only">Report Generated: {new Date().toLocaleString()}</span>
+              <button className="nav-btn no-print print-btn-floating" onClick={() => handlePrint('full')} title="Print Full Report">
+                <Printer size={20} /> Print Full Report
               </button>
             </div>
           )}
@@ -543,6 +569,16 @@ function App() {
         {/* VIEW: DASHBOARD */}
         {currentView === 'dashboard' && dashboardStats && (
           <div className="dashboard-container fade-in">
+            
+            {/* SECTION 1: METRICS */}
+            {/* NOTE: Removed 'no-print' from header so titles show. CSS manages specific visibility. */}
+            <div className="section-header" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
+              <h3>Key Metrics</h3>
+              <button className="nav-btn no-print" onClick={() => handlePrint('stats')} title="Print Metrics Only">
+                <Printer size={16} />
+              </button>
+            </div>
+
             <div className="stats-grid" style={{gridTemplateColumns: 'repeat(3, 1fr)'}}>
               <div className="stat-card">
                 <div className="icon-wrapper blue"><Clock size={24} /></div>
@@ -567,9 +603,23 @@ function App() {
               </div>
             </div>
 
+            <hr className="no-print" style={{margin:'20px 0'}}/>
+
+            {/* SECTION 2: CHARTS */}
+            <div className="section-header" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
+              <h3>Demographics & Trends</h3>
+              <button className="nav-btn no-print" onClick={() => handlePrint('charts')} title="Print All Charts">
+                <Printer size={16} /> 
+              </button>
+            </div>
+
             <div className="charts-grid">
-              <div className="chart-card">
-                <h3><UserCircle size={20} /> Gender Demographics</h3>
+              {/* Gender Chart */}
+              <div className="chart-card print-target-gender">
+                <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
+                  <h3 style={{margin:0}}><UserCircle size={20} style={{marginRight:'10px'}}/> Gender Demographics</h3>
+                  {/* Removed Individual Print button */}
+                </div>
                 <ResponsiveContainer width="100%" height={300}>
                   <PieChart>
                     <Pie
@@ -592,8 +642,12 @@ function App() {
                 </ResponsiveContainer>
               </div>
 
-              <div className="chart-card">
-                <h3><Users size={20} /> Age Distribution</h3>
+              {/* Age Chart */}
+              <div className="chart-card print-target-age">
+                <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
+                  <h3 style={{margin:0}}><Users size={20} style={{marginRight:'10px'}}/> Age Distribution</h3>
+                   {/* Removed Individual Print button */}
+                </div>
                 <ResponsiveContainer width="100%" height={300}>
                   <BarChart data={dashboardStats.age_data}>
                     <CartesianGrid strokeDasharray="3 3" />
@@ -610,8 +664,12 @@ function App() {
               </div>
             </div>
 
-            <div className="chart-card" style={{marginTop: '20px'}}>
-                <h3><Clock size={20} /> Peak Hours</h3>
+            {/* Peak Hours Chart */}
+            <div className="chart-card print-target-peak" style={{marginTop: '20px'}}>
+                <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
+                  <h3 style={{margin:0}}><Clock size={20} style={{marginRight:'10px'}}/> Peak Queue Traffic</h3>
+                   {/* Removed Individual Print button */}
+                </div>
                 <ResponsiveContainer width="100%" height={300}>
                   <LineChart data={dashboardStats.peak_hour_data}>
                     <CartesianGrid strokeDasharray="3 3" />
@@ -624,44 +682,70 @@ function App() {
                 </ResponsiveContainer>
             </div>
 
-            <div className="chart-card" style={{marginTop: '20px'}}>
-                <h3>Recent Activity Log</h3>
-                <div style={{maxHeight: '300px', overflowY: 'auto'}}>
-                    <table className="log-table">
-                        <thead>
-                            <tr>
-                                <th>Time</th>
-                                <th>Category</th>
-                                <th>Description</th>
-                                <th>Snapshot</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {alertLogs.map(log => (
-                                <tr key={log.alertID}>
-                                    <td className="time-cell">{log.timestamp.split(' ')[1]}</td>
-                                    <td><span style={{
-                                        padding: '2px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 'bold',
-                                        backgroundColor: log.alertCategory === 'MONEY' ? '#fff1f0' : (log.alertCategory === 'HAND' ? '#e6f7ff' : '#f6ffed'),
-                                        color: log.alertCategory === 'MONEY' ? '#f5222d' : (log.alertCategory === 'HAND' ? '#1890ff' : '#52c41a')
-                                    }}>{log.alertCategory}</span></td>
-                                    <td>{log.description}</td>
-                                    <td>
-                                      {log.alertCategory === 'MONEY' && log.snapshotPath ? (
-                                        <button 
-                                          className="nav-btn" 
-                                          style={{padding:'5px', width:'auto', color: 'var(--accent-blue)', border: '1px solid var(--border-color)'}} 
-                                          title="View Snapshot"
-                                          onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.snapshotPath}`)}
-                                        >
-                                          <Camera size={16} />
-                                        </button>
-                                      ) : '-'}
-                                    </td>
+            <hr className="no-print" style={{margin:'20px 0'}}/>
+
+            {/* SECTION 3: LOGS */}
+            <div className="log-section-container">
+                <div className="section-header" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
+                  <h3>Recent Activity Log</h3>
+                  <button className="nav-btn no-print" onClick={() => handlePrint('logs')} title="Print Logs Only">
+                    <Printer size={16} />
+                  </button>
+                </div>
+                
+                <div className="chart-card">
+                    <div style={{maxHeight: '300px', overflowY: 'auto'}}>
+                        <table className="log-table">
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>Category</th>
+                                    <th>Description</th>
+                                    <th>Snapshot</th>
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                            </thead>
+                            <tbody>
+                                {alertLogs.map(log => (
+                                    <tr key={log.alertID}>
+                                        <td className="time-cell">{log.timestamp.split(' ')[1]}</td>
+                                        <td><span style={{
+                                            padding: '2px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 'bold',
+                                            backgroundColor: log.alertCategory === 'MONEY' ? '#fff1f0' : (log.alertCategory === 'HAND' ? '#e6f7ff' : '#f6ffed'),
+                                            color: log.alertCategory === 'MONEY' ? '#f5222d' : (log.alertCategory === 'HAND' ? '#1890ff' : '#52c41a')
+                                        }}>{log.alertCategory}</span></td>
+                                        <td>{log.description}</td>
+                                        <td>
+                                          {log.alertCategory === 'MONEY' ? (
+                                            <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+                                              {log.snapshotPath ? (
+                                                <button 
+                                                  className="nav-btn" 
+                                                  style={{padding:'5px', width:'auto', color: 'var(--accent-blue)', border: '1px solid var(--border-color)'}} 
+                                                  title="View Detection Snapshot"
+                                                  onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.snapshotPath}`)}
+                                                >
+                                                  <Camera size={16} />
+                                                </button>
+                                              ) : <span style={{fontSize: '10px', color: '#ccc', marginRight: '5px'}}>No Det.</span>}
+                                              
+                                              {log.endSnapshotPath ? (
+                                                <button 
+                                                  className="nav-btn" 
+                                                  style={{padding:'5px', width:'auto', color: '#52c41a', border: '1px solid var(--border-color)'}} 
+                                                  title="View Removal Snapshot"
+                                                  onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.endSnapshotPath}`)}
+                                                >
+                                                  <Eraser size={16} />
+                                                </button>
+                                              ) : <span style={{fontSize: '10px', color: '#ccc'}}>No Rem.</span>}
+                                            </div>
+                                          ) : '-'}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
             

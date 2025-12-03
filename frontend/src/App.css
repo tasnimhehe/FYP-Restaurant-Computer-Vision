@@ -1,6 +1,6 @@
 /* src/App.css */
 
-/* --- CSS Variables --- */
+/* --- CSS Variables for Theming --- */
 :root {
   --bg-color: #f0f2f5;
   --sidebar-bg: #ffffff;
@@ -11,7 +11,7 @@
   --icon-hover: #f5f5f7;
 }
 
-/* Dark Mode Variables */
+/* Dark Mode Overrides */
 .dark-mode {
   --bg-color: #121212;
   --sidebar-bg: #1e1e1e;
@@ -22,8 +22,7 @@
   --icon-hover: #333;
 }
 
-/* --- Utility Classes --- */
-/* IMPORTANT: This hides the date on the dashboard screen */
+/* Utility to hide elements on screen that only show in print */
 .print-only {
   display: none !important; 
 }
@@ -113,6 +112,7 @@ hr {
   color: #86868b;
 }
 
+/* UX Controls Grid */
 .ux-controls {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -129,6 +129,7 @@ hr {
 
 .ux-controls button:hover { background-color: var(--icon-hover); }
 
+/* Navigation Buttons */
 .nav-btn {
   display: flex;
   align-items: center;
@@ -137,8 +138,8 @@ hr {
   background-color: transparent !important;
   color: var(--text-color) !important;
   border: 1px solid transparent;
-  width: 100%;
-  text-align: left;
+  width: 5%;
+  text-align: right;
 }
 
 .nav-btn:hover:not(:disabled) {
@@ -153,6 +154,7 @@ hr {
   font-weight: 600;
 }
 
+/* --- Content Area --- */
 .content {
   flex-grow: 1;
   padding: 20px;
@@ -172,8 +174,21 @@ hr {
 .app-header h1 {
   text-align: center;
   margin: 0;
-  font-size: 2em; 
+  font-size: 32px;
   color: #000000 !important; 
+}
+
+/* Print Button Floats Right */
+.print-btn-floating {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: auto !important;
+  background-color: white !important;
+  border: 1px solid #ccc !important;
+  border-radius: 8px;
+  padding: 8px 12px !important;
 }
 
 /* --- KPI Cards --- */
@@ -196,7 +211,7 @@ hr {
 
 .kpi-card h3 { 
   margin: 0; 
-  font-size: 2.25em; 
+  font-size: 36px; 
   color: var(--text-color); 
   min-height: 1.2em; 
 }
@@ -206,6 +221,7 @@ hr {
   color: #86868b; 
 }
 
+/* --- Video Display --- */
 .video-display-container {
   flex-grow: 1; 
   min-height: 0;
@@ -254,6 +270,7 @@ hr {
   aspect-ratio: 16 / 9;
 }
 
+/* --- Dashboard --- */
 .dashboard-container {
   padding: 20px;
   height: 100%;
@@ -279,9 +296,8 @@ hr {
 }
 
 .stat-card:hover { transform: translateY(-2px); }
-
-.stat-card h4 { margin: 0; color: #86868b; font-size: 0.875em; } 
-.stat-card h2 { margin: 5px 0 0 0; font-size: 2em; color: var(--text-color); }
+.stat-card h4 { margin: 0; color: #86868b; font-size: 14px; }
+.stat-card h2 { margin: 5px 0 0 0; font-size: 32px; color: var(--text-color); }
 
 .icon-wrapper {
   width: 50px;
@@ -314,7 +330,7 @@ hr {
   gap: 10px;
   margin-top: 0;
   margin-bottom: 20px;
-  font-size: 1.125em; 
+  font-size: 18px;
   color: var(--text-color);
 }
 
@@ -335,7 +351,7 @@ hr {
   flex-shrink: 0;
 }
 
-/* --- Activity Log Table Styling --- */
+/* --- Activity Log Table --- */
 .log-table {
   width: 100%;
   border-collapse: collapse;
@@ -363,17 +379,6 @@ hr {
   color: var(--text-color);
   opacity: 0.7;
   font-variant-numeric: tabular-nums;
-}
-.print-btn-floating {
-  position: absolute;
-  right: 20px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: auto !important;
-  background-color: white !important;
-  border: 1px solid #ccc !important;
-  border-radius: 8px;
-  padding: 8px 12px !important;
 }
 
 /* --- Modal Styles --- */
@@ -407,111 +412,166 @@ hr {
 }
 
 /* ========================================= */
-/*       NUCLEAR PRINT LAYOUT FIXES          */
+/*       FINAL PRINT LAYOUT FIX              */
 /* ========================================= */
-/* --- PRINT LAYOUT FIX --- */
 @media print {
   @page {
-    size: A4 portrait;
-    margin: 10mm;
+    size: landscape; /* Horizontal Paper */
+    margin: 5mm; 
   }
 
-  body {
-    background-color: white !important;
-    zoom: 1;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+  /* 1. HIDE EVERYTHING NOT NEEDED */
+  .sidebar, 
+  .no-print, 
+  .frame-scrubber, 
+  .ux-controls, 
+  .nav-btn, 
+  .print-btn-floating, 
+  video, 
+  .app-header button {
+    display: none !important;
   }
-
-  /* 1. Reset Global Layout */
-  .App, .content, .dashboard-container {
-    display: block !important;
-    height: auto !important;
-    width: 100% !important;
-    overflow: visible !important;
+  
+  /* 2. MAIN LAYOUT RESETS */
+  html, body {
     background-color: white !important;
     color: black !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .App, .content {
+    display: block !important;
+    width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
   }
 
-  /* 2. Hide Non-Print Elements */
-  .sidebar, .no-print, .frame-scrubber, .ux-controls, .print-btn-floating {
+  /* --- 3. SCALING LOGIC (User's Recipe for Full Report) --- */
+  .dashboard-container {
+    zoom: 60%; /* Shrink for Full Report fitting */
+    width: 100% !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* --- 4. INDIVIDUAL PRINT OVERRIDES (Restore Size) --- */
+  
+  /* If any individual section is printed, reset zoom to 100% for readability */
+  body[class*="print-section-"] .dashboard-container {
+    zoom: 100% !important;
+  }
+
+  /* Hide everything by default if we are in a specific print mode */
+  body[class*="print-section-"] .dashboard-container > * {
     display: none !important;
   }
 
-  /* 3. Show Date */
-  .print-only {
+  /* A. Metrics Only */
+  body.print-section-stats .stats-grid {
+    display: grid !important;
+    position: absolute; top: 100px; width: 100%;
+  }
+  /* Target specific header for Metrics (1st child) */
+  body.print-section-stats .dashboard-container > .section-header:nth-child(1) {
+    display: flex !important;
+    position: absolute; top: 0; width: 100%;
+  }
+
+  /* B. Charts Only */
+  body.print-section-charts .charts-grid {
+    display: grid !important;
+    position: absolute; 
+    top: 150px; 
+    width: 100%;
+    height: 400px; /* Force height so we know where to put the next one */
+    zoom: 60%; /* Shrink for Full Report fitting */
+  }
+
+  /* 2. Show Peak Hours Chart BELOW them */
+  body.print-section-charts .chart-card.print-target-peak {
     display: block !important;
-    text-align: right;
-    font-size: 12px;
-    color: #555;
+    position: absolute;
+    top: 550px; /* <--- PLAY WITH THIS NUMBER to move it up/down */
+    width: 100%;
+    zoom: 60%; /* Shrink for Full Report fitting */
+  }
+
+  /* 3. Show the Header */
+  body.print-section-charts .dashboard-container > .section-header:nth-child(4) {
+    display: flex !important;
+    position: absolute; top: 0; width: 100%;
+  }
+
+  /* C. Logs Only */
+  body.print-section-logs .log-section-container {
+    display: block !important;
+    position: absolute; top: 150; width: 100%;
+  }
+
+  /* D. Specific Single Charts */
+  body.print-section-chart-gender .chart-card.print-target-gender
+  body.print-section-chart-age .chart-card.print-target-age,
+  body.print-section-chart-peak .chart-card.print-target-peak {
+    display: block !important;
+    position: absolute; top: 0; width: 100%;
+    zoom: 60%;
+  }
+
+  /* --- 5. SHARED LAYOUT STYLES --- */
+  
+  /* Grid Layouts */
+  .stats-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 15px !important;
     margin-bottom: 20px;
   }
 
-  /* 4. Layout Blocks */
-  .stats-grid, .charts-grid {
-    display: block !important;
-    width: 100% !important;
+  .charts-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 15px !important;
   }
 
-  /* 5. THE CARD CONTAINER (The Jail) */
+  /* Table Fixes */
+  .log-table th, .log-table td {
+    font-size: 10px !important; 
+    padding: 4px 8px !important; 
+  }
+  
+  /* Expand Table */
+  .chart-card div[style*="max-height"], 
+  .log-section-container div[style*="max-height"] {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  /* Card Styling */
   .chart-card, .stat-card {
-    position: relative !important; 
-    display: block !important;
-    width: 100% !important;
-    page-break-inside: avoid;
-    border: 1px solid #ddd;
+    border: 1px solid #ccc;
     box-shadow: none !important;
-    margin-bottom: 15px; 
+    break-inside: avoid; 
+    margin-bottom: 15px;
     background: white !important;
-    overflow: hidden !important; 
-
-    /* --- PLAY WITH CARD HEIGHT HERE --- */
-    height: 320px !important; /* Total height of the white box */
-  }
-  
-  /* Ensure the title inside the card is visible and at the top */
-  .chart-card h3 {
-    position: absolute !important;
-    top: 10px !important;
-    left: 20px !important;
-    z-index: 10 !important;
-    margin: 0 !important;
   }
 
-  /* 6. THE CHART ITSELF */
+  /* Chart Height */
   .recharts-responsive-container {
-    position: absolute !important;
-    left: 0 !important;
-    width: 100% !important;
-
-    /* --- PLAY WITH CHART POSITION HERE --- */
-    top: 50px !important;    /* Pushes chart DOWN so it doesn't cover title */
-    height: 250px !important; /* Height of the chart bars/pie itself */
+    height: 300px !important;
   }
 
-  /* 7. Text Colors & Legend */
-  .recharts-text {
-    fill: black !important;
-    font-size: 12px !important;
-  }
-  
-  .recharts-legend-wrapper {
-    position: absolute !important;
-    bottom: 5px !important; /* Force legend to bottom of card */
-    width: 100% !important; 
-    text-align: center !important;
-  }
-
-  /* 8. Footer */
+  /* Footer */
   .print-footer {
     display: block !important;
-    position: fixed;
-    bottom: 0;
-    width: 100%;
-    text-align: center;
+    text-align: right;
     font-size: 10px;
-    color: #888;
+    margin-top: 20px;
+    border-top: 1px solid #eee;
   }
+}
+
+.print-footer {
+  display: block; /* Visible for layout calculation, but content managed by CSS */
+  display: none; 
 }
