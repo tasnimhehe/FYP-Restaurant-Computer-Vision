@@ -24,16 +24,20 @@ def main():
     conn = create_connection(DB_PATH)
 
     if conn is not None:
-        print("--- Cleaning up old schema (Reconstruction) ---")
-        execute_sql(conn, "DROP TABLE IF EXISTS EventLog")
-        execute_sql(conn, "DROP TABLE IF EXISTS AlertLog")
-        execute_sql(conn, "DROP TABLE IF EXISTS MoneyTypes")
-        execute_sql(conn, "DROP TABLE IF EXISTS UnattendedMoneyLog")
-        execute_sql(conn, "DROP TABLE IF EXISTS TableStatusLog")
-        execute_sql(conn, "DROP TABLE IF EXISTS HandRaiseLog")
-        execute_sql(conn, "DROP TABLE IF EXISTS QueueWaitLog")
+        print("--- Checking Database Schema ---")
+        
+        # --- CRITICAL FIX: COMMENTED OUT DROP COMMANDS ---
+        # Only uncomment these if you WANT to wipe everything manually
+        # execute_sql(conn, "DROP TABLE IF EXISTS EventLog")
+        # execute_sql(conn, "DROP TABLE IF EXISTS AlertLog")
+        # execute_sql(conn, "DROP TABLE IF EXISTS MoneyTypes")
+        # execute_sql(conn, "DROP TABLE IF EXISTS UnattendedMoneyLog")
+        # execute_sql(conn, "DROP TABLE IF EXISTS TableStatusLog")
+        # execute_sql(conn, "DROP TABLE IF EXISTS HandRaiseLog")
+        # execute_sql(conn, "DROP TABLE IF EXISTS QueueWaitLog")
+        # ---------------------------------------------------
 
-        print("--- Creating Tables ---")
+        print("--- Creating/Updating Tables ---")
 
         sql_create_presets_table = """
         CREATE TABLE IF NOT EXISTS Presets (
@@ -77,7 +81,6 @@ def main():
         );
         """
 
-        # MODIFIED: Added endSnapshotPath
         sql_create_money_log = """
         CREATE TABLE IF NOT EXISTS UnattendedMoneyLog (
             moneyLogID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -147,7 +150,7 @@ def main():
         cursor.executemany("INSERT OR IGNORE INTO MoneyTypes (typeName) VALUES (?)", currencies)
         conn.commit()
         conn.close()
-        print("Database reconstruction complete.")
+        print("Database check complete. No data was deleted.")
     else:
         print("Error! Cannot create the database connection.")
 

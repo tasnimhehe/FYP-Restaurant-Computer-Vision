@@ -94,23 +94,13 @@ function App() {
 
   // --- UPDATED HANDLER: Print Logic (Handles Specific Sections) ---
   const handlePrint = (section = 'full') => {
-    // 1. Scroll to top (Helps chart positioning)
     window.scrollTo(0, 0);
-
-    // 2. Add specific class to body based on section (if not full)
     if (section !== 'full') {
         document.body.classList.add(`print-section-${section}`);
     }
-
-    // 3. Trigger resize to wake up charts (Recharts needs this to render correctly in hidden/scaled modes)
     window.dispatchEvent(new Event('resize'));
-    
-    // 4. Wait for redraw then print
     setTimeout(() => {
       window.print();
-
-      // 5. Cleanup classes immediately after print dialog opens
-      // This regex removes any class starting with 'print-section-'
       document.body.className = document.body.className.replace(/print-section-\S+/g, '').trim();
     }, 500);
   };
@@ -123,6 +113,27 @@ function App() {
       fetchDashboardStats(); 
     } catch (err) {
       alert("Error resetting data.");
+    }
+  };
+
+  // --- NEW: Delete Preset Handler ---
+  const handleDeletePreset = async () => {
+    if (!selectedPreset) return;
+    if (!window.confirm(`Are you sure you want to delete "${selectedPreset}"? This cannot be undone.`)) return;
+
+    try {
+      const res = await fetch(`${API_URL}/presets/${selectedPreset}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.status === 'success') {
+        alert("Deleted successfully.");
+        setSelectedPreset(""); 
+        setRois([]); 
+        fetchPresets(); 
+      } else {
+        alert("Error: " + data.message);
+      }
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -290,7 +301,7 @@ function App() {
     if (width < 0.02 || height < 0.02) {
       setIsDragging(false);
       setCurrentRectangle(null);
-      return; // Ignore tiny clicks
+      return; 
     }
 
     const topLeft = [Math.min(start[0], end[0]), Math.min(start[1], end[1])];
@@ -464,10 +475,28 @@ function App() {
             )}
             <hr />
             <h3>ROI Presets</h3>
-            <select onChange={handlePresetSelect} value={selectedPreset}>
-              <option value="">-- Load a Preset --</option>
-              {presets.map(name => <option key={name} value={name}>{name}</option>)}
-            </select>
+            
+            {/* UPDATED: Preset Dropdown + Delete Button */}
+            <div style={{display: 'flex', gap: '5px', marginBottom: '5px'}}>
+              <select 
+                onChange={handlePresetSelect} 
+                value={selectedPreset} 
+                style={{flexGrow: 1}}
+              >
+                <option value="">-- Load a Preset --</option>
+                {presets.map(name => <option key={name} value={name}>{name}</option>)}
+              </select>
+              
+              <button 
+                onClick={handleDeletePreset} 
+                disabled={!selectedPreset}
+                title="Delete this preset"
+                style={{width: 'auto', backgroundColor: '#ff4d4f', padding: '0 10px'}}
+              >
+                <X size={16} color="white" />
+              </button>
+            </div>
+
             <input type="text" placeholder="New preset name..." value={newPresetName} onChange={e => setNewPresetName(e.target.value)} />
             <button onClick={handleSavePreset} disabled={!newPresetName || rois.length === 0}>Save Preset</button>
             <button onClick={handleClearZones} disabled={rois.length === 0} style={{marginTop: '5px', backgroundColor: '#ff4d4f'}}>
@@ -495,12 +524,9 @@ function App() {
           
           {currentView === 'dashboard' && (
             <div className="print-info">
+              <span className="print-only">Report Generated: {new Date().toLocaleString()}</span>
               {/* This 'Print Report' button handles the Full Page print */}
-              <span className="print-only" style={{marginBottom: '10px'}}>
-                Report Generated: {new Date().toLocaleString()}
-              </span>
-              
-              <button className="nav-btn no-print print-btn-floating" onClick={() => handlePrint('full')} title="Print Report">
+              <button className="nav-btn no-print print-btn-floating" onClick={() => handlePrint('full')} title="Print Full Report">
                 <Printer size={20} /> Print Full Report
               </button>
             </div>
@@ -582,10 +608,9 @@ function App() {
 
             <hr className="no-print" style={{margin:'20px 0'}}/>
 
-            {/* SECTION 2: CHARTS HEADER */}
+            {/* SECTION 2: CHARTS */}
             <div className="section-header no-print" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
               <h3>Demographics & Trends</h3>
-              {/* Optional: Print All Charts button */}
               <button className="nav-btn" onClick={() => handlePrint('charts')} title="Print All Charts">
                 <Printer size={16} /> All
               </button>
@@ -593,12 +618,10 @@ function App() {
 
             <div className="charts-grid">
               
-              {/* CHART 1: GENDER */}
-              {/* IMPORTANT: Added class 'print-target-gender' */}
+              {/* Gender Chart */}
               <div className="chart-card print-target-gender">
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
                   <h3 style={{margin:0}}><UserCircle size={20} style={{marginRight:'10px'}}/> Gender Demographics</h3>
-                  {/* INDIVIDUAL PRINT BUTTON */}
                   <button className="nav-btn no-print" onClick={() => handlePrint('chart-gender')} style={{width:'auto', padding:'5px'}} title="Print Gender Chart">
                     <Printer size={16} />
                   </button>
@@ -625,12 +648,10 @@ function App() {
                 </ResponsiveContainer>
               </div>
 
-              {/* CHART 2: AGE */}
-              {/* IMPORTANT: Added class 'print-target-age' */}
+              {/* Age Chart */}
               <div className="chart-card print-target-age">
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
                   <h3 style={{margin:0}}><Users size={20} style={{marginRight:'10px'}}/> Age Distribution</h3>
-                  {/* INDIVIDUAL PRINT BUTTON */}
                   <button className="nav-btn no-print" onClick={() => handlePrint('chart-age')} style={{width:'auto', padding:'5px'}} title="Print Age Chart">
                     <Printer size={16} />
                   </button>
@@ -651,12 +672,10 @@ function App() {
               </div>
             </div>
 
-            {/* CHART 3: PEAK HOURS */}
-            {/* IMPORTANT: Added class 'print-target-peak' */}
+            {/* Peak Hours Chart */}
             <div className="chart-card print-target-peak" style={{marginTop: '20px'}}>
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
-                  <h3 style={{margin:0}}><Clock size={20} style={{marginRight:'10px'}}/> Peak Hours</h3>
-                  {/* INDIVIDUAL PRINT BUTTON */}
+                  <h3 style={{margin:0}}><Clock size={20} style={{marginRight:'10px'}}/> Peak Queue Traffic</h3>
                   <button className="nav-btn no-print" onClick={() => handlePrint('chart-peak')} style={{width:'auto', padding:'5px'}} title="Print Peak Hours Chart">
                     <Printer size={16} />
                   </button>

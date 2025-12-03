@@ -1,6 +1,6 @@
 /* src/App.css */
 
-/* --- CSS Variables --- */
+/* --- CSS Variables for Theming --- */
 :root {
   --bg-color: #f0f2f5;
   --sidebar-bg: #ffffff;
@@ -11,7 +11,7 @@
   --icon-hover: #f5f5f7;
 }
 
-/* Dark Mode Variables */
+/* Dark Mode Overrides */
 .dark-mode {
   --bg-color: #121212;
   --sidebar-bg: #1e1e1e;
@@ -22,8 +22,7 @@
   --icon-hover: #333;
 }
 
-/* --- Utility Classes --- */
-/* IMPORTANT: This hides the date on the dashboard screen */
+/* Utility to hide elements on screen that only show in print */
 .print-only {
   display: none !important; 
 }
@@ -113,6 +112,7 @@ hr {
   color: #86868b;
 }
 
+/* UX Controls Grid */
 .ux-controls {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -129,6 +129,7 @@ hr {
 
 .ux-controls button:hover { background-color: var(--icon-hover); }
 
+/* Navigation Buttons */
 .nav-btn {
   display: flex;
   align-items: center;
@@ -153,6 +154,7 @@ hr {
   font-weight: 600;
 }
 
+/* --- Content Area --- */
 .content {
   flex-grow: 1;
   padding: 20px;
@@ -172,8 +174,21 @@ hr {
 .app-header h1 {
   text-align: center;
   margin: 0;
-  font-size: 2em; 
+  font-size: 32px;
   color: #000000 !important; 
+}
+
+/* Print Button Floats Right */
+.print-btn-floating {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: auto !important;
+  background-color: white !important;
+  border: 1px solid #ccc !important;
+  border-radius: 8px;
+  padding: 8px 12px !important;
 }
 
 /* --- KPI Cards --- */
@@ -196,7 +211,7 @@ hr {
 
 .kpi-card h3 { 
   margin: 0; 
-  font-size: 2.25em; 
+  font-size: 36px; 
   color: var(--text-color); 
   min-height: 1.2em; 
 }
@@ -206,6 +221,7 @@ hr {
   color: #86868b; 
 }
 
+/* --- Video Display --- */
 .video-display-container {
   flex-grow: 1; 
   min-height: 0;
@@ -254,6 +270,7 @@ hr {
   aspect-ratio: 16 / 9;
 }
 
+/* --- Dashboard --- */
 .dashboard-container {
   padding: 20px;
   height: 100%;
@@ -279,9 +296,8 @@ hr {
 }
 
 .stat-card:hover { transform: translateY(-2px); }
-
-.stat-card h4 { margin: 0; color: #86868b; font-size: 0.875em; } 
-.stat-card h2 { margin: 5px 0 0 0; font-size: 2em; color: var(--text-color); }
+.stat-card h4 { margin: 0; color: #86868b; font-size: 14px; }
+.stat-card h2 { margin: 5px 0 0 0; font-size: 32px; color: var(--text-color); }
 
 .icon-wrapper {
   width: 50px;
@@ -314,7 +330,7 @@ hr {
   gap: 10px;
   margin-top: 0;
   margin-bottom: 20px;
-  font-size: 1.125em; 
+  font-size: 18px;
   color: var(--text-color);
 }
 
@@ -335,7 +351,7 @@ hr {
   flex-shrink: 0;
 }
 
-/* --- Activity Log Table Styling --- */
+/* --- Activity Log Table --- */
 .log-table {
   width: 100%;
   border-collapse: collapse;
@@ -363,17 +379,6 @@ hr {
   color: var(--text-color);
   opacity: 0.7;
   font-variant-numeric: tabular-nums;
-}
-.print-btn-floating {
-  position: absolute;
-  right: 20px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: auto !important;
-  background-color: white !important;
-  border: 1px solid #ccc !important;
-  border-radius: 8px;
-  padding: 8px 12px !important;
 }
 
 /* --- Modal Styles --- */
@@ -407,107 +412,151 @@ hr {
 }
 
 /* ========================================= */
-/*       NUCLEAR PRINT LAYOUT FIXES          */
+/*       FINAL PRINT LAYOUT FIX              */
 /* ========================================= */
-/* --- PRINT LAYOUT FIX --- */
 @media print {
   @page {
-    size: landscape;
-    margin: 10mm;
+    size: landscape; /* Horizontal Paper */
+    margin: 5mm; 
   }
 
-  /* 1. Global Hide - Hide Sidebars, controls, buttons */
+  /* 1. HIDE EVERYTHING NOT NEEDED */
   .sidebar, 
+  .no-print, 
+  .frame-scrubber, 
   .ux-controls, 
   .nav-btn, 
   .print-btn-floating, 
-  .frame-scrubber, 
-  video,
-  .section-header button { /* Hide the section header print buttons */
+  video, 
+  .app-header button {
     display: none !important;
   }
   
-  /* 2. Reset Layout Scaffolding to allow full expansion */
-  html, body, .App, .content, .dashboard-container {
+  /* 2. MAIN LAYOUT RESETS */
+  html, body {
+    background-color: white !important;
+    color: black !important;
     height: auto !important;
     overflow: visible !important;
+  }
+
+  .App, .content {
+    display: block !important;
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
-    position: relative !important;
   }
 
-  .content {
-    display: block !important; /* Remove flexbox constraints */
-  }
-
-  /* 3. EXPAND SCROLLABLE AREAS (Fixes the "Cut off bottom" issue) */
+  /* --- 3. SCALING LOGIC (User's Recipe for Full Report) --- */
   .dashboard-container {
-    transform: none !important; /* Remove scale to allow natural flow */
-    overflow-y: visible !important;
+    zoom: 60%; /* Shrink for Full Report fitting */
+    width: 100% !important;
+    padding: 0 !important;
+    overflow: visible !important;
   }
 
-  /* Expand the log table so all rows print, not just the scrollable 300px */
-  .log-section-container div[style*="max-height"] {
-    max-height: none !important;
-    overflow-y: visible !important;
-  }
-
-  /* 4. SECTION PRINTING LOGIC */
+  /* --- 4. INDIVIDUAL PRINT OVERRIDES (Restore Size) --- */
   
-  /* DEFAULT: If we are printing a specific section, hide EVERYTHING first */
-  body[class*="print-section-"] .app-header,
-  body[class*="print-section-"] .print-footer,
+  /* If any individual section is printed, reset zoom to 100% for readability */
+  body[class*="print-section-"] .dashboard-container {
+    zoom: 100% !important;
+  }
+
+  /* Hide everything by default if we are in a specific print mode */
   body[class*="print-section-"] .dashboard-container > * {
     display: none !important;
   }
 
-  /* --- SPECIFIC VIEWS --- */
-
-  /* A. Metrics/Stats Only */
-  body.print-section-stats .dashboard-container .stats-grid {
+  /* A. Metrics Only */
+  body.print-section-stats .stats-grid {
     display: grid !important;
-    position: absolute; top: 0; left: 0; width: 100%;
+    position: absolute; top: 100px; width: 100%;
+  }
+  /* Target specific header for Metrics (1st child) */
+  body.print-section-stats .dashboard-container > .section-header:nth-child(1) {
+    display: flex !important;
+    position: absolute; top: 0; width: 100%;
   }
 
-  /* B. Charts Section (All) */
-  body.print-section-charts .dashboard-container .charts-grid {
+  /* B. Charts Only */
+  body.print-section-charts .charts-grid {
     display: grid !important;
-    position: absolute; top: 0; left: 0; width: 100%;
+    position: absolute; top: 100px; width: 100%;
+  }
+  body.print-section-charts .dashboard-container > .section-header:nth-child(4) {
+    display: flex !important;
+    position: absolute; top: 100; width: 40%;
   }
 
-  /* C. INDIVIDUAL CHARTS (New) */
-  /* Gender Only */
-  body.print-section-chart-gender .dashboard-container .chart-card.print-target-gender {
+  /* C. Logs Only */
+  body.print-section-logs .log-section-container {
     display: block !important;
-    position: absolute; top: 0; left: 0; width: 100%;
-    page-break-inside: avoid;
+    position: absolute; top: 150; width: 100%;
+  }
+
+  /* D. Specific Single Charts */
+  body.print-section-chart-gender .chart-card.print-target-gender
+  body.print-section-chart-age .chart-card.print-target-age,
+  body.print-section-chart-peak .chart-card.print-target-peak {
+    display: block !important;
+    position: absolute; top: 0; width: 100%;
+    zoom: 60%;
+  }
+
+  /* --- 5. SHARED LAYOUT STYLES --- */
+  
+  /* Grid Layouts */
+  .stats-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 15px !important;
+    margin-bottom: 20px;
+  }
+
+  .charts-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 15px !important;
+  }
+
+  /* Table Fixes */
+  .log-table th, .log-table td {
+    font-size: 10px !important; 
+    padding: 4px 8px !important; 
   }
   
-  /* Age Only */
-  body.print-section-chart-age .dashboard-container .chart-card.print-target-age {
-    display: block !important;
-    position: absolute; top: 0; left: 0; width: 100%;
-    page-break-inside: avoid;
+  /* Expand Table */
+  .chart-card div[style*="max-height"], 
+  .log-section-container div[style*="max-height"] {
+    max-height: none !important;
+    overflow: visible !important;
   }
 
-  /* Peak Hours Only */
-  body.print-section-chart-peak .dashboard-container .chart-card.print-target-peak {
-    display: block !important;
-    position: absolute; top: 0; left: 0; width: 100%;
-    page-break-inside: avoid;
-  }
-
-  /* D. Logs Only */
-  body.print-section-logs .dashboard-container .log-section-container {
-    display: block !important;
-    position: absolute; top: 0; left: 0; width: 100%;
-  }
-
-  /* 5. Visual Fixes */
+  /* Card Styling */
   .chart-card, .stat-card {
-    box-shadow: none !important; /* Clean look */
-    border: 1px solid #ddd;
-    page-break-inside: avoid; /* Prevent charts from cutting in half */
+    border: 1px solid #ccc;
+    box-shadow: none !important;
+    break-inside: avoid; 
+    margin-bottom: 15px;
+    background: white !important;
   }
+
+  /* Chart Height */
+  .recharts-responsive-container {
+    height: 300px !important;
+  }
+
+  /* Footer */
+  .print-footer {
+    display: block !important;
+    text-align: right;
+    font-size: 10px;
+    margin-top: 20px;
+    border-top: 1px solid #eee;
+  }
+}
+
+.print-footer {
+  display: block; /* Visible for layout calculation, but content managed by CSS */
+  display: none; 
 }

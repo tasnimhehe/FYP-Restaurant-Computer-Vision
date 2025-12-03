@@ -3,6 +3,7 @@
 import sys
 import os
 import shutil
+import sqlite3
 from typing import List, Dict, Any
 from fastapi import FastAPI, UploadFile, File, BackgroundTasks, WebSocket, WebSocketDisconnect, Form, Body
 from fastapi.middleware.cors import CORSMiddleware
@@ -68,6 +69,30 @@ async def save_rois_as_preset(preset_name: str = Body(...), rois: List[Dict[str,
         return {"status": "success", "message": f"Preset '{preset_name}' saved."}
     except Exception as e:
         return {"status": "error", "message": str(e)}
+
+@app.delete("/presets/{preset_name}")
+async def delete_preset(preset_name: str):
+    conn = sqlite3.connect(db_handler.DB_PATH)
+    cursor = conn.cursor()
+    try:
+        # Get ID
+        cursor.execute("SELECT presetID FROM Presets WHERE presetName = ?", (preset_name,))
+        row = cursor.fetchone()
+        if not row:
+            return {"status": "error", "message": "Preset not found"}
+        
+        preset_id = row[0]
+        # Delete Areas first (Foreign Key)
+        cursor.execute("DELETE FROM Area WHERE presetID = ?", (preset_id,))
+        # Delete Preset
+        cursor.execute("DELETE FROM Presets WHERE presetID = ?", (preset_id,))
+        
+        conn.commit()
+        return {"status": "success", "message": f"Deleted {preset_name}"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+    finally:
+        conn.close()
 
 # --- DASHBOARD & ANALYTICS ENDPOINTS ---
 @app.get("/dashboard-stats")
