@@ -257,6 +257,54 @@ function App() {
     setDrawingMode({ type: 'rectangle', baseName });
   };
 
+  // --- NEW AUTO-DRAW FUNCTION ---
+  const handleAutoDefineTableArea = () => {
+    // 1. Find all defined tables that are rectangles
+    const tables = rois.filter(r => r.name.startsWith("Table ") && r.type === 'rectangle');
+    
+    if (tables.length === 0) {
+      alert("Please draw at least one individual 'Table' first.");
+      return;
+    }
+
+    // 2. Calculate the min/max X and Y to encompass all tables
+    let minX = 1, minY = 1, maxX = 0, maxY = 0;
+
+    tables.forEach(t => {
+      // t.coords is [[x1,y1], [x2,y2]] where [0] is TopLeft, [1] is BtmRight
+      const [p1, p2] = t.coords;
+      
+      const tMinX = Math.min(p1[0], p2[0]);
+      const tMaxX = Math.max(p1[0], p2[0]);
+      const tMinY = Math.min(p1[1], p2[1]);
+      const tMaxY = Math.max(p1[1], p2[1]);
+
+      if (tMinX < minX) minX = tMinX;
+      if (tMinY < minY) minY = tMinY;
+      if (tMaxX > maxX) maxX = tMaxX;
+      if (tMaxY > maxY) maxY = tMaxY;
+    });
+
+    // 3. Add Padding (5% of canvas)
+    const padding = 0.05; 
+    minX = Math.max(0, minX - padding);
+    minY = Math.max(0, minY - padding);
+    maxX = Math.min(1, maxX + padding);
+    maxY = Math.min(1, maxY + padding);
+
+    // 4. Create the Polygon Coordinates (Top-Left -> Top-Right -> Btm-Right -> Btm-Left)
+    const polyCoords = [
+      [minX, minY],
+      [maxX, minY],
+      [maxX, maxY],
+      [minX, maxY]
+    ];
+
+    // 5. Update State: Remove existing 'Tables Area' if it exists, then add new one
+    const otherZones = rois.filter(r => r.name !== "Tables Area");
+    setRois([...otherZones, { name: "Tables Area", type: 'polygon', coords: polyCoords }]);
+  };
+
   const handleCanvasClick = (e) => {
     if (drawingMode?.type !== 'polygon') return;
     const canvas = canvasRef.current;
@@ -504,8 +552,20 @@ function App() {
             <div style={{display:'grid', gap:'5px', gridTemplateColumns:'1fr 1fr'}}>
               <button onClick={() => startPolygonMode("Queue Zone")} disabled={!previewFrame}>Queue</button>
               <button onClick={() => startPolygonMode("Staff Zone")} disabled={!previewFrame}>Staff</button>
+              
               <button onClick={() => startPolygonMode("Tables Area")} disabled={!previewFrame}>Table Area</button>
+              
+              {/* BUTTONS SWAPPED BELOW */}
               <button onClick={() => startRectangleMode("Table")} disabled={!previewFrame}>+Table</button>
+
+              <button 
+                onClick={handleAutoDefineTableArea} 
+                disabled={!previewFrame}
+                title="Auto-draw area around existing tables"
+                style={{backgroundColor: '#fa8c16', color: 'white', gridColumn: 'span 2'}}
+              >
+                Auto Area
+              </button>
             </div>
             <hr />
             <h3>Analysis</h3>
@@ -571,7 +631,6 @@ function App() {
           <div className="dashboard-container fade-in">
             
             {/* SECTION 1: METRICS */}
-            {/* NOTE: Removed 'no-print' from header so titles show. CSS manages specific visibility. */}
             <div className="section-header" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
               <h3>Key Metrics</h3>
               <button className="nav-btn no-print" onClick={() => handlePrint('stats')} title="Print Metrics Only">
@@ -618,7 +677,6 @@ function App() {
               <div className="chart-card print-target-gender">
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
                   <h3 style={{margin:0}}><UserCircle size={20} style={{marginRight:'10px'}}/> Gender Demographics</h3>
-                  {/* Removed Individual Print button */}
                 </div>
                 <ResponsiveContainer width="100%" height={300}>
                   <PieChart>
@@ -646,7 +704,6 @@ function App() {
               <div className="chart-card print-target-age">
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
                   <h3 style={{margin:0}}><Users size={20} style={{marginRight:'10px'}}/> Age Distribution</h3>
-                   {/* Removed Individual Print button */}
                 </div>
                 <ResponsiveContainer width="100%" height={300}>
                   <BarChart data={dashboardStats.age_data}>
@@ -668,7 +725,6 @@ function App() {
             <div className="chart-card print-target-peak" style={{marginTop: '20px'}}>
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
                   <h3 style={{margin:0}}><Clock size={20} style={{marginRight:'10px'}}/> Peak Queue Traffic</h3>
-                   {/* Removed Individual Print button */}
                 </div>
                 <ResponsiveContainer width="100%" height={300}>
                   <LineChart data={dashboardStats.peak_hour_data}>
