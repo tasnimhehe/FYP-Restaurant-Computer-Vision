@@ -92,7 +92,7 @@ function App() {
       .catch(err => console.error("Error fetching alerts:", err));
   };
 
-  // --- UPDATED HANDLER: Print Logic (Handles Specific Sections) ---
+  // --- Handlers ---
   const handlePrint = (section = 'full') => {
     window.scrollTo(0, 0);
     if (section !== 'full') {
@@ -101,7 +101,9 @@ function App() {
     window.dispatchEvent(new Event('resize'));
     setTimeout(() => {
       window.print();
-      document.body.className = document.body.className.replace(/print-section-\S+/g, '').trim();
+      if (section !== 'full') {
+        document.body.classList.remove(`print-section-${section}`);
+      }
     }, 500);
   };
   
@@ -116,7 +118,6 @@ function App() {
     }
   };
 
-  // --- NEW: Delete Preset Handler ---
   const handleDeletePreset = async () => {
     if (!selectedPreset) return;
     if (!window.confirm(`Are you sure you want to delete "${selectedPreset}"? This cannot be undone.`)) return;
@@ -137,7 +138,6 @@ function App() {
     }
   };
 
-  // Clear All Drawn Zones
   const handleClearZones = () => {
     if (rois.length === 0) return;
     if (window.confirm("Clear all drawn zones? This cannot be undone.")) {
@@ -148,7 +148,7 @@ function App() {
     }
   };
 
-  // --- Keyboard Handling (Drawing) ---
+  // --- Keyboard Handling ---
   useEffect(() => {
     const handleKey = (e) => {
       if (e.key === "Escape") {
@@ -195,7 +195,6 @@ function App() {
 
     if (isAnalyzing) return; 
 
-    // Draw saved ROIs
     rois.forEach(roi => {
       const color = ZONE_COLORS[roi.name] || ZONE_COLORS.default_table;
       ctx.strokeStyle = color;
@@ -218,7 +217,6 @@ function App() {
       }
     });
 
-    // Draw active polygon
     if (drawingMode?.type === 'polygon' && currentPolygonPoints.length > 0) {
       const color = ZONE_COLORS[drawingMode.name] || '#FFFFFF';
       ctx.strokeStyle = color;
@@ -229,7 +227,6 @@ function App() {
       ctx.stroke();
     }
 
-    // Draw active rectangle
     if (isDragging && currentRectangle) {
       ctx.strokeStyle = ZONE_COLORS.default_table;
       ctx.lineWidth = 1;
@@ -253,13 +250,11 @@ function App() {
     if (!previewFrame) return alert("Select a preview frame first.");
     setDrawingMode({ type: 'polygon', name });
     setCurrentPolygonPoints([]);
-    alert(`Drawing '${name}'.\n• Click to add points\n• Press ENTER to save\n• Press ESC to cancel`);
   };
 
   const startRectangleMode = (baseName) => {
     if (!previewFrame) return alert("Select a preview frame first.");
     setDrawingMode({ type: 'rectangle', baseName });
-    alert(`Drawing '${baseName}'.\n• Click and drag to draw a rectangle.\n• Release to save.\n• Press ESC to cancel.`);
   };
 
   const handleCanvasClick = (e) => {
@@ -294,7 +289,6 @@ function App() {
     if (!isDragging || !currentRectangle) return;
     const { start, end } = currentRectangle;
     
-    // Ghost Check (Size > 2%)
     const width = Math.abs(end[0] - start[0]);
     const height = Math.abs(end[1] - start[1]);
 
@@ -455,10 +449,14 @@ function App() {
           <button onClick={() => setHighContrast(!highContrast)} title="B&W Mode">
             {highContrast ? <Eye size={18} /> : <EyeOff size={18} />}
           </button>
+          
           <button onClick={() => setTextZoom(120)} title="Large Text"><ZoomIn size={18} /></button>
           <button onClick={() => setTextZoom(85)} title="Small Text"><ZoomOut size={18} /></button>
           <button onClick={() => setTextZoom(100)} title="Reset Text"><RotateCcw size={18} /></button>
-          <button onClick={handleResetData} title="Reset All Data" style={{color: '#ff4d4f', borderColor: '#ff4d4f'}}><Trash2 size={18} /></button>
+
+          <button onClick={handleResetData} title="Reset All Data" style={{color: '#ff4d4f', borderColor: '#ff4d4f'}}>
+            <Trash2 size={18} />
+          </button>
         </div>
         <hr />
 
@@ -476,7 +474,6 @@ function App() {
             <hr />
             <h3>ROI Presets</h3>
             
-            {/* UPDATED: Preset Dropdown + Delete Button */}
             <div style={{display: 'flex', gap: '5px', marginBottom: '5px'}}>
               <select 
                 onChange={handlePresetSelect} 
@@ -525,7 +522,6 @@ function App() {
           {currentView === 'dashboard' && (
             <div className="print-info">
               <span className="print-only">Report Generated: {new Date().toLocaleString()}</span>
-              {/* This 'Print Report' button handles the Full Page print */}
               <button className="nav-btn no-print print-btn-floating" onClick={() => handlePrint('full')} title="Print Full Report">
                 <Printer size={20} /> Print Full Report
               </button>
@@ -575,9 +571,10 @@ function App() {
           <div className="dashboard-container fade-in">
             
             {/* SECTION 1: METRICS */}
-            <div className="section-header no-print" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
+            {/* NOTE: Removed 'no-print' from header so titles show. CSS manages specific visibility. */}
+            <div className="section-header" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
               <h3>Key Metrics</h3>
-              <button className="nav-btn" onClick={() => handlePrint('stats')} title="Print Metrics Only">
+              <button className="nav-btn no-print" onClick={() => handlePrint('stats')} title="Print Metrics Only">
                 <Printer size={16} />
               </button>
             </div>
@@ -609,22 +606,19 @@ function App() {
             <hr className="no-print" style={{margin:'20px 0'}}/>
 
             {/* SECTION 2: CHARTS */}
-            <div className="section-header no-print" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
+            <div className="section-header" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
               <h3>Demographics & Trends</h3>
-              <button className="nav-btn" onClick={() => handlePrint('charts')} title="Print All Charts">
-                <Printer size={16} /> All
+              <button className="nav-btn no-print" onClick={() => handlePrint('charts')} title="Print All Charts">
+                <Printer size={16} /> 
               </button>
             </div>
 
             <div className="charts-grid">
-              
               {/* Gender Chart */}
               <div className="chart-card print-target-gender">
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
                   <h3 style={{margin:0}}><UserCircle size={20} style={{marginRight:'10px'}}/> Gender Demographics</h3>
-                  <button className="nav-btn no-print" onClick={() => handlePrint('chart-gender')} style={{width:'auto', padding:'5px'}} title="Print Gender Chart">
-                    <Printer size={16} />
-                  </button>
+                  {/* Removed Individual Print button */}
                 </div>
                 <ResponsiveContainer width="100%" height={300}>
                   <PieChart>
@@ -652,9 +646,7 @@ function App() {
               <div className="chart-card print-target-age">
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
                   <h3 style={{margin:0}}><Users size={20} style={{marginRight:'10px'}}/> Age Distribution</h3>
-                  <button className="nav-btn no-print" onClick={() => handlePrint('chart-age')} style={{width:'auto', padding:'5px'}} title="Print Age Chart">
-                    <Printer size={16} />
-                  </button>
+                   {/* Removed Individual Print button */}
                 </div>
                 <ResponsiveContainer width="100%" height={300}>
                   <BarChart data={dashboardStats.age_data}>
@@ -676,9 +668,7 @@ function App() {
             <div className="chart-card print-target-peak" style={{marginTop: '20px'}}>
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
                   <h3 style={{margin:0}}><Clock size={20} style={{marginRight:'10px'}}/> Peak Queue Traffic</h3>
-                  <button className="nav-btn no-print" onClick={() => handlePrint('chart-peak')} style={{width:'auto', padding:'5px'}} title="Print Peak Hours Chart">
-                    <Printer size={16} />
-                  </button>
+                   {/* Removed Individual Print button */}
                 </div>
                 <ResponsiveContainer width="100%" height={300}>
                   <LineChart data={dashboardStats.peak_hour_data}>
@@ -696,9 +686,9 @@ function App() {
 
             {/* SECTION 3: LOGS */}
             <div className="log-section-container">
-                <div className="section-header no-print" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
+                <div className="section-header" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
                   <h3>Recent Activity Log</h3>
-                  <button className="nav-btn" onClick={() => handlePrint('logs')} title="Print Logs Only">
+                  <button className="nav-btn no-print" onClick={() => handlePrint('logs')} title="Print Logs Only">
                     <Printer size={16} />
                   </button>
                 </div>
