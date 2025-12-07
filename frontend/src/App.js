@@ -20,6 +20,15 @@ const ZONE_COLORS = {
 
 const CHART_COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8'];
 
+// Helper for formatting short date string
+const formatDateShort = (dateString) => {
+  if (!dateString) return "";
+  const d = new Date(dateString);
+  if (isNaN(d.getTime())) return dateString.split(' ')[1]; // Fallback if parsing fails
+  // Returns MM/DD HH:MM:SS
+  return `${d.getMonth()+1}/${d.getDate()} ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}:${d.getSeconds().toString().padStart(2, '0')}`;
+};
+
 function App() {
   // --- UX/Accessibility State ---
   const [darkMode, setDarkMode] = useState(false);
@@ -250,30 +259,25 @@ function App() {
     if (!previewFrame) return alert("Select a preview frame first.");
     setDrawingMode({ type: 'polygon', name });
     setCurrentPolygonPoints([]);
+    alert(`Drawing '${name}'.\n• Click to add points\n• Press ENTER to save\n• Press ESC to cancel`);
   };
 
   const startRectangleMode = (baseName) => {
     if (!previewFrame) return alert("Select a preview frame first.");
     setDrawingMode({ type: 'rectangle', baseName });
+    alert(`Drawing '${baseName}'.\n• Click and drag to draw a rectangle.\n• Release to save.\n• Press ESC to cancel.`);
   };
 
-  // --- NEW AUTO-DRAW FUNCTION ---
   const handleAutoDefineTableArea = () => {
-    // 1. Find all defined tables that are rectangles
     const tables = rois.filter(r => r.name.startsWith("Table ") && r.type === 'rectangle');
-    
     if (tables.length === 0) {
       alert("Please draw at least one individual 'Table' first.");
       return;
     }
 
-    // 2. Calculate the min/max X and Y to encompass all tables
     let minX = 1, minY = 1, maxX = 0, maxY = 0;
-
     tables.forEach(t => {
-      // t.coords is [[x1,y1], [x2,y2]] where [0] is TopLeft, [1] is BtmRight
       const [p1, p2] = t.coords;
-      
       const tMinX = Math.min(p1[0], p2[0]);
       const tMaxX = Math.max(p1[0], p2[0]);
       const tMinY = Math.min(p1[1], p2[1]);
@@ -285,14 +289,12 @@ function App() {
       if (tMaxY > maxY) maxY = tMaxY;
     });
 
-    // 3. Add Padding (5% of canvas)
     const padding = 0.05; 
     minX = Math.max(0, minX - padding);
     minY = Math.max(0, minY - padding);
     maxX = Math.min(1, maxX + padding);
     maxY = Math.min(1, maxY + padding);
 
-    // 4. Create the Polygon Coordinates (Top-Left -> Top-Right -> Btm-Right -> Btm-Left)
     const polyCoords = [
       [minX, minY],
       [maxX, minY],
@@ -300,7 +302,6 @@ function App() {
       [minX, maxY]
     ];
 
-    // 5. Update State: Remove existing 'Tables Area' if it exists, then add new one
     const otherZones = rois.filter(r => r.name !== "Tables Area");
     setRois([...otherZones, { name: "Tables Area", type: 'polygon', coords: polyCoords }]);
   };
@@ -555,7 +556,6 @@ function App() {
               
               <button onClick={() => startPolygonMode("Tables Area")} disabled={!previewFrame}>Table Area</button>
               
-              {/* BUTTONS SWAPPED BELOW */}
               <button onClick={() => startRectangleMode("Table")} disabled={!previewFrame}>+Table</button>
 
               <button 
@@ -772,28 +772,40 @@ function App() {
                                         <td>{log.description}</td>
                                         <td>
                                           {log.alertCategory === 'MONEY' ? (
-                                            <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                              {/* Start Snapshot (Detection) */}
                                               {log.snapshotPath ? (
-                                                <button 
-                                                  className="nav-btn" 
-                                                  style={{padding:'5px', width:'auto', color: 'var(--accent-blue)', border: '1px solid var(--border-color)'}} 
-                                                  title="View Detection Snapshot"
-                                                  onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.snapshotPath}`)}
-                                                >
-                                                  <Camera size={16} />
-                                                </button>
-                                              ) : <span style={{fontSize: '10px', color: '#ccc', marginRight: '5px'}}>No Det.</span>}
+                                                <div style={{display: 'flex', alignItems: 'center', gap: '5px'}}>
+                                                  <button 
+                                                    className="nav-btn" 
+                                                    style={{padding:'4px', width:'auto', color: 'var(--accent-blue)', border: '1px solid var(--border-color)'}} 
+                                                    title={`Detected: ${log.moneyStartTime}`}
+                                                    onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.snapshotPath}`)}
+                                                  >
+                                                    <Camera size={14} />
+                                                  </button>
+                                                  <span style={{fontSize: '11px', color: '#666'}}>
+                                                    {formatDateShort(log.moneyStartTime || log.timestamp)}
+                                                  </span>
+                                                </div>
+                                              ) : <span style={{fontSize: '10px', color: '#ccc'}}>No Det.</span>}
                                               
+                                              {/* End Snapshot (Removal) */}
                                               {log.endSnapshotPath ? (
-                                                <button 
-                                                  className="nav-btn" 
-                                                  style={{padding:'5px', width:'auto', color: '#52c41a', border: '1px solid var(--border-color)'}} 
-                                                  title="View Removal Snapshot"
-                                                  onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.endSnapshotPath}`)}
-                                                >
-                                                  <Eraser size={16} />
-                                                </button>
-                                              ) : <span style={{fontSize: '10px', color: '#ccc'}}>No Rem.</span>}
+                                                <div style={{display: 'flex', alignItems: 'center', gap: '5px'}}>
+                                                  <button 
+                                                    className="nav-btn" 
+                                                    style={{padding:'4px', width:'auto', color: '#52c41a', border: '1px solid var(--border-color)'}} 
+                                                    title={`Removed: ${log.moneyEndTime}`}
+                                                    onClick={() => setSelectedImage(`${API_URL}/screenshots/money/${log.endSnapshotPath}`)}
+                                                  >
+                                                    <Eraser size={14} />
+                                                  </button>
+                                                  <span style={{fontSize: '11px', color: '#666'}}>
+                                                    {formatDateShort(log.moneyEndTime)}
+                                                  </span>
+                                                </div>
+                                              ) : (log.snapshotPath && <span style={{fontSize: '10px', color: '#fa8c16'}}>Pending...</span>)}
                                             </div>
                                           ) : '-'}
                                         </td>

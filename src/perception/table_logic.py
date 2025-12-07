@@ -13,7 +13,7 @@ import sys, os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.database import handler as db_handler
 from src.perception.demographics import DemographicsAnalyzer
-from src.perception.money_logic import MoneyProcessor
+# NOTE: MoneyProcessor import removed to disable money detection in Table Mode
 from src.perception.hand_logic import HandRaiseProcessor
 
 # --- CONFIG ---
@@ -39,7 +39,7 @@ class TableProcessor:
         self.session_id = session_id
         
         self.demographics = DemographicsAnalyzer()
-        self.money_processor = MoneyProcessor()
+        # NOTE: MoneyProcessor init removed
         self.hand_processor = HandRaiseProcessor()
         
         self.last_known_table_statuses = {name: "unoccupied_clean" for name in self.table_zones.keys()}
@@ -51,8 +51,8 @@ class TableProcessor:
     async def process_frame(self, annotated_frame, manager):
         kpis = {"occupied_tables": 0, "dirty_tables": 0, "clean_tables": 0}
 
-        # 1. RUN MONEY DETECTION
-        annotated_frame = await self.money_processor.process_frame(annotated_frame, manager)
+        # NOTE: MoneyProcessor execution removed. 
+        # Annotated frame is passed directly to next steps without money boxes.
 
         # 2. VISUALIZATION
         if self.tables_area_zone:
