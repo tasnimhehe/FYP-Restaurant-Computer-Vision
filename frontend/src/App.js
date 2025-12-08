@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
   PieChart, Pie, Cell, LineChart, Line 
@@ -24,8 +24,7 @@ const CHART_COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8'];
 const formatDateShort = (dateString) => {
   if (!dateString) return "";
   const d = new Date(dateString);
-  if (isNaN(d.getTime())) return dateString.split(' ')[1]; // Fallback if parsing fails
-  // Returns MM/DD HH:MM:SS
+  if (isNaN(d.getTime())) return dateString.split(' ')[1]; 
   return `${d.getMonth()+1}/${d.getDate()} ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}:${d.getSeconds().toString().padStart(2, '0')}`;
 };
 
@@ -42,6 +41,7 @@ function App() {
   const [dashboardStats, setDashboardStats] = useState(null);
   const [alertLogs, setAlertLogs] = useState([]);
   const [selectedImage, setSelectedImage] = useState(null);
+  const [timeRange, setTimeRange] = useState('weekly'); 
 
   // --- Monitoring State ---
   const [rois, setRois] = useState([]);
@@ -66,31 +66,25 @@ function App() {
   const videoRef = useRef(null);
   const audioRef = useRef(new Audio('/alert.mp3'));
 
-  // --- Initial Load ---
-  useEffect(() => { 
-    fetchPresets();
-    fetchDashboardStats();
-  }, []);
-
-  // --- Data Fetching ---
-  const fetchPresets = () => {
+  // --- Data Fetching (Wrapped in useCallback) ---
+  const fetchPresets = useCallback(() => {
     fetch(`${API_URL}/presets`)
       .then(res => res.json())
       .then(data => { if (Array.isArray(data)) setPresets(data); })
       .catch(err => console.error("Error fetching presets:", err));
-  };
+  }, []);
 
-  const fetchRoisForPreset = (presetName) => {
+  const fetchRoisForPreset = useCallback((presetName) => {
     if (!presetName) { setRois([]); return; }
     fetch(`${API_URL}/presets/${presetName}`)
       .then(res => res.json())
       .then(data => { if (Array.isArray(data)) setRois(data); })
       .catch(err => console.error("Error fetching ROIs:", err));
-  };
+  }, []);
 
-  const fetchDashboardStats = () => {
+  const fetchDashboardStats = useCallback(() => {
     const t = Date.now();
-    fetch(`${API_URL}/dashboard-stats?t=${t}`)
+    fetch(`${API_URL}/dashboard-stats?t=${t}&time_range=${timeRange}`)
       .then(res => res.json())
       .then(data => setDashboardStats(data))
       .catch(err => console.error("Error fetching stats:", err));
@@ -99,7 +93,20 @@ function App() {
       .then(res => res.json())
       .then(data => setAlertLogs(data))
       .catch(err => console.error("Error fetching alerts:", err));
-  };
+  }, [timeRange]);
+
+  // --- Initial Load ---
+  useEffect(() => { 
+    fetchPresets();
+    fetchDashboardStats();
+  }, [fetchPresets, fetchDashboardStats]);
+
+  // Refetch when view or timeRange changes
+  useEffect(() => {
+    if (currentView === 'dashboard') {
+      fetchDashboardStats();
+    }
+  }, [currentView, timeRange, fetchDashboardStats]);
 
   // --- Handlers ---
   const handlePrint = (section = 'full') => {
@@ -395,11 +402,14 @@ function App() {
     const targetWidth = 1280;
     const aspectRatio = video.videoHeight / video.videoWidth;
     const targetHeight = targetWidth * aspectRatio;
+
     const canvas = document.createElement("canvas");
     canvas.width = targetWidth;
     canvas.height = targetHeight;
+    
     const ctx = canvas.getContext("2d");
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    
     setPreviewFrame(canvas.toDataURL("image/jpeg"));
   };
   
@@ -489,7 +499,7 @@ function App() {
 
         <hr />
         
-        {/* UX CONTROLS */}
+        {/* --- UX CONTROLS --- */}
         <h3>Accessibility</h3>
         <div className="ux-controls">
           <button onClick={() => setDarkMode(!darkMode)} title="Toggle Dark Mode">
@@ -499,10 +509,19 @@ function App() {
             {highContrast ? <Eye size={18} /> : <EyeOff size={18} />}
           </button>
           
-          <button onClick={() => setTextZoom(120)} title="Large Text"><ZoomIn size={18} /></button>
-          <button onClick={() => setTextZoom(85)} title="Small Text"><ZoomOut size={18} /></button>
-          <button onClick={() => setTextZoom(100)} title="Reset Text"><RotateCcw size={18} /></button>
+          <button onClick={() => setTextZoom(120)} title="Large Text">
+            <ZoomIn size={18} />
+          </button>
+          
+          <button onClick={() => setTextZoom(85)} title="Small Text">
+            <ZoomOut size={18} />
+          </button>
+          
+          <button onClick={() => setTextZoom(100)} title="Reset Text">
+            <RotateCcw size={18} />
+          </button>
 
+          {/* Reset Data Button */}
           <button onClick={handleResetData} title="Reset All Data" style={{color: '#ff4d4f', borderColor: '#ff4d4f'}}>
             <Trash2 size={18} />
           </button>
@@ -521,8 +540,8 @@ function App() {
               </div>
             )}
             <hr />
-            <h3>ROI Presets</h3>
             
+            {/* Preset Management */}
             <div style={{display: 'flex', gap: '5px', marginBottom: '5px'}}>
               <select 
                 onChange={handlePresetSelect} 
@@ -632,7 +651,7 @@ function App() {
             
             {/* SECTION 1: METRICS */}
             <div className="section-header" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
-              <h3>Key Metrics</h3>
+              <h3>Key Metrics (Today)</h3>
               <button className="nav-btn no-print" onClick={() => handlePrint('stats')} title="Print Metrics Only">
                 <Printer size={16} />
               </button>
@@ -666,7 +685,18 @@ function App() {
 
             {/* SECTION 2: CHARTS */}
             <div className="section-header" style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'10px'}}>
-              <h3>Demographics & Trends</h3>
+              <div style={{display:'flex', alignItems:'center', gap:'15px'}}>
+                <h3>Demographics & Trends</h3>
+                <select 
+                  className="no-print"
+                  value={timeRange}
+                  onChange={(e) => setTimeRange(e.target.value)}
+                  style={{padding: '5px', borderRadius: '6px', border: '1px solid #ccc', fontSize: '14px'}}
+                >
+                  <option value="weekly">Last 7 Days</option>
+                  <option value="monthly">Last 30 Days</option>
+                </select>
+              </div>
               <button className="nav-btn no-print" onClick={() => handlePrint('charts')} title="Print All Charts">
                 <Printer size={16} /> 
               </button>
@@ -724,7 +754,7 @@ function App() {
             {/* Peak Hours Chart */}
             <div className="chart-card print-target-peak" style={{marginTop: '20px'}}>
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'10px'}}>
-                  <h3 style={{margin:0}}><Clock size={20} style={{marginRight:'10px'}}/> Peak Queue Traffic</h3>
+                  <h3 style={{margin:0}}><Clock size={20} style={{marginRight:'10px'}}/> Peak Queue Traffic ({timeRange})</h3>
                 </div>
                 <ResponsiveContainer width="100%" height={300}>
                   <LineChart data={dashboardStats.peak_hour_data}>
