@@ -1,8 +1,6 @@
-# src/database/handler.py
-
 import sqlite3
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 DB_PATH = 'restaurant_monitoring.db'
 
@@ -52,8 +50,6 @@ def _insert_master_alert(cursor, category, ref_id, description, timestamp):
     sql = "INSERT INTO AlertLog (alertID, alertCategory, referenceID, description, timestamp, isAcknowledged) VALUES (?, ?, ?, ?, ?, 0)"
     cursor.execute(sql, (alert_id, category, ref_id, description, timestamp))
 
-
-# --- UNATTENDED MONEY ---
 def start_unattended_money_event(money_type_str, detected_items, snapshot_path):
     conn = sqlite3.connect(DB_PATH); cursor = conn.cursor()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -62,11 +58,9 @@ def start_unattended_money_event(money_type_str, detected_items, snapshot_path):
         cursor.execute("SELECT moneyTypeID FROM MoneyTypes WHERE typeName = ?", (money_type_str,))
         row = cursor.fetchone()
         money_type_id = row[0] if row else 1 
-
         cursor.execute("INSERT INTO UnattendedMoneyLog (moneyTypeID, detectedItems, snapshotPath, startTime) VALUES (?, ?, ?, ?)", 
                        (money_type_id, detected_items, snapshot_path, timestamp))
         row_id = cursor.lastrowid
-        
         desc = f"Unattended {money_type_str}: {detected_items}"
         _insert_master_alert(cursor, "MONEY", row_id, desc, timestamp)
         conn.commit()
@@ -161,7 +155,7 @@ def log_queue_long_wait_alert(row_id, customer_id, seconds):
     conn = sqlite3.connect(DB_PATH); cursor = conn.cursor()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        desc = f"Long Wait: Customer {customer_id} (>30s)"
+        desc = f"Long Wait: Customer {customer_id} (>10s)"
         _insert_master_alert(cursor, "QUEUE", row_id, desc, timestamp)
         conn.commit()
     except sqlite3.Error as e: print(f"DB Error queue alert: {e}")
@@ -181,38 +175,6 @@ def update_customer_demographics(customer_id, gender, age_group):
         conn.commit()
     finally: conn.close()
 
-def get_dashboard_stats():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    cursor = conn.cursor()
-    stats = { "total_customers": 0, "avg_service_time": 0, "avg_table_occupancy": 0, "gender_data": [], "age_data": [], "peak_hour_data": [] }
-    try:
-        cursor.execute("SELECT COUNT(*) FROM Customer")
-        stats["total_customers"] = cursor.fetchone()[0]
-        cursor.execute("SELECT SUM((julianday(endTime) - julianday(startTime)) * 86400), SUM(customersServed) FROM ServiceTimeLog WHERE endTime IS NOT NULL")
-        row = cursor.fetchone()
-        if row and row[0] and row[1]: stats["avg_service_time"] = round(row[0] / row[1])
-        cursor.execute("SELECT AVG((julianday(endTime) - julianday(startTime)) * 1440) FROM TableStatusLog WHERE status = 'occupied' AND endTime IS NOT NULL")
-        avg_occ = cursor.fetchone()[0]
-        stats["avg_table_occupancy"] = round(avg_occ, 1) if avg_occ else 0
-        cursor.execute("SELECT gender, COUNT(*) as count FROM Customer WHERE gender IS NOT NULL GROUP BY gender")
-        for row in cursor.fetchall(): stats["gender_data"].append({"name": row["gender"], "value": row["count"]})
-        cursor.execute("SELECT ageGroup, COUNT(*) as count FROM Customer WHERE ageGroup IS NOT NULL GROUP BY ageGroup")
-        for row in cursor.fetchall(): stats["age_data"].append({"name": row["ageGroup"], "value": row["count"]})
-        cursor.execute("SELECT strftime('%H', startTime) as hour, SUM(customersServed) as count FROM ServiceTimeLog GROUP BY hour ORDER BY hour")
-        rows = cursor.fetchall()
-        hours_map = {f"{i:02d}": 0 for i in range(24)} 
-        for row in rows: hours_map[row['hour']] = row['count']
-        for hour, count in hours_map.items():
-            h_int = int(hour)
-            suffix = "AM" if h_int < 12 else "PM"
-            disp_h = h_int if h_int <= 12 else h_int - 12
-            if disp_h == 0: disp_h = 12
-            stats["peak_hour_data"].append({ "name": f"{disp_h} {suffix}", "customers": count })
-    except sqlite3.Error as e: print(f"DB Error in get_dashboard_stats: {e}")
-    finally: conn.close()
-    return stats
-
 def reset_analytics_data():
     conn = sqlite3.connect(DB_PATH); cursor = conn.cursor()
     try:
@@ -229,26 +191,66 @@ def get_recent_alerts(limit=50):
     cursor = conn.cursor()
     alerts = []
     try:
-        # UPDATED SQL: Added M.startTime and M.endTime selection
         sql = """
-            SELECT 
-                A.alertID, 
-                A.alertCategory, 
-                A.description, 
-                A.timestamp,
-                M.snapshotPath,
-                M.endSnapshotPath,
-                M.startTime as moneyStartTime,
-                M.endTime as moneyEndTime
+            SELECT A.alertID, A.alertCategory, A.description, A.timestamp, M.snapshotPath, M.endSnapshotPath, M.startTime as moneyStartTime, M.endTime as moneyEndTime
             FROM AlertLog AS A
-            LEFT JOIN UnattendedMoneyLog AS M 
-            ON A.referenceID = M.moneyLogID AND A.alertCategory = 'MONEY'
-            ORDER BY A.timestamp DESC 
-            LIMIT ?
+            LEFT JOIN UnattendedMoneyLog AS M ON A.referenceID = M.moneyLogID AND A.alertCategory = 'MONEY'
+            ORDER BY A.timestamp DESC LIMIT ?
         """
         cursor.execute(sql, (limit,))
-        rows = cursor.fetchall()
-        for row in rows:
-            alerts.append(dict(row))
+        for row in cursor.fetchall(): alerts.append(dict(row))
     finally: conn.close()
     return alerts
+
+def get_dashboard_stats(time_range="weekly"):
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    
+    stats = { "total_customers": 0, "avg_service_time": 0, "avg_table_occupancy": 0, "gender_data": [], "age_data": [], "peak_hour_data": [] }
+    
+    today_date_obj = datetime.now()
+    today_str = today_date_obj.strftime("%Y-%m-%d")
+    today_id_pattern = f"session_{today_date_obj.strftime('%Y%m%d')}%" 
+    
+    days_back = 30 if time_range == "monthly" else 7
+    cutoff_date = (datetime.now() - timedelta(days=days_back)).strftime("%Y-%m-%d")
+    
+    try:
+        # LIVE METRICS
+        cursor.execute("SELECT COUNT(*) FROM Customer WHERE customerID LIKE ?", (today_id_pattern,))
+        stats["total_customers"] = cursor.fetchone()[0]
+
+        cursor.execute("SELECT SUM((julianday(endTime) - julianday(startTime)) * 86400), SUM(customersServed) FROM ServiceTimeLog WHERE endTime IS NOT NULL AND date(startTime) = ?", (today_str,))
+        row = cursor.fetchone()
+        stats["avg_service_time"] = round(row[0] / row[1]) if (row and row[0] and row[1]) else 0
+
+        cursor.execute("SELECT AVG((julianday(endTime) - julianday(startTime)) * 1440) FROM TableStatusLog WHERE status = 'occupied' AND endTime IS NOT NULL AND date(startTime) = ?", (today_str,))
+        avg_occ = cursor.fetchone()[0]
+        stats["avg_table_occupancy"] = round(avg_occ, 1) if avg_occ else 0
+
+        # CHARTS
+        date_extract_sql = "substr(customerID, 9, 4) || '-' || substr(customerID, 13, 2) || '-' || substr(customerID, 15, 2)"
+
+        cursor.execute(f"SELECT gender, COUNT(*) as count FROM Customer WHERE gender IS NOT NULL AND {date_extract_sql} >= ? GROUP BY gender", (cutoff_date,))
+        for row in cursor.fetchall(): stats["gender_data"].append({"name": row["gender"], "value": row["count"]})
+
+        cursor.execute(f"SELECT ageGroup, COUNT(*) as count FROM Customer WHERE ageGroup IS NOT NULL AND {date_extract_sql} >= ? GROUP BY ageGroup", (cutoff_date,))
+        for row in cursor.fetchall(): stats["age_data"].append({"name": row["ageGroup"], "value": row["count"]})
+
+        cursor.execute("SELECT strftime('%H', startTime) as hour, SUM(customersServed) as count FROM ServiceTimeLog WHERE date(startTime) >= ? GROUP BY hour ORDER BY hour", (cutoff_date,))
+        rows = cursor.fetchall()
+        hours_map = {f"{i:02d}": 0 for i in range(24)} 
+        for row in rows: 
+            if row['hour']: hours_map[row['hour']] = row['count']
+        for hour, count in hours_map.items():
+            h_int = int(hour)
+            suffix = "AM" if h_int < 12 else "PM"
+            disp_h = h_int if h_int <= 12 else h_int - 12
+            if disp_h == 0: disp_h = 12
+            stats["peak_hour_data"].append({ "name": f"{disp_h} {suffix}", "customers": count })
+
+    except sqlite3.Error as e: print(f"DB Error in get_dashboard_stats: {e}")
+    finally: conn.close()
+    
+    return stats

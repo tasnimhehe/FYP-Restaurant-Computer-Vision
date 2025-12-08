@@ -189,6 +189,9 @@ hr {
   border: 1px solid #ccc !important;
   border-radius: 8px;
   padding: 8px 12px !important;
+  
+  /* --- ADD THIS LINE --- */
+  color: #333 !important; /* Force text/icon to be Dark Grey/Black always */
 }
 
 /* --- KPI Cards --- */
@@ -574,4 +577,15 @@ hr {
 .print-footer {
   display: block; /* Visible for layout calculation, but content managed by CSS */
   display: none; 
+}
+
+.section-header .nav-btn {
+  background-color: white !important;
+  color: #333 !important; /* Always Black Icon */
+  border: 1px solid #ccc !important;
+  border-radius: 6px;
+  padding: 5px 10px !important;
+  width: auto !important; /* Stop them from stretching */
+  box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+  opacity: 1 !important;
 }

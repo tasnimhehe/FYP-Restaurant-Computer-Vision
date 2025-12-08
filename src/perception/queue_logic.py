@@ -1,12 +1,9 @@
-# src/perception/queue_logic.py
-
 import cv2
 import numpy as np
 import json
 import supervision as sv
 from ultralytics import YOLO
 from datetime import datetime
-# IMPORT shapely box
 from shapely.geometry import Polygon, Point, box as shapely_box
 from typing import Optional
 import sys, os
@@ -20,31 +17,16 @@ ZONE_COLORS = { "Queue Zone": sv.Color(255, 215, 0), "Staff Zone": sv.Color(0, 2
 PERSON_MODEL_PATH = 'yolov8n.pt'
 FRAME_SKIP = 3
 
-class FPSBasedTimer:
-    def __init__(self, fps: int):
-        self.fps = max(1, fps)
-        self.frame_id = 0
-        self.tracker_id2start_frame = {}
-
-    def tick(self, current_ids):
-        # Modified to accept a list of IDs directly
-        self.frame_id += FRAME_SKIP
-        times = []
-        for tracker_id in current_ids:
-            if tracker_id not in self.tracker_id2start_frame:
-                self.tracker_id2start_frame[tracker_id] = self.frame_id
-        for tracker_id in current_ids:
-            start_frame = self.tracker_id2start_frame.get(tracker_id, self.frame_id)
-            time_duration = (self.frame_id - start_frame) / self.fps
-            times.append(time_duration)
-        return np.array(times)
-
 class QueueProcessor:
     def __init__(self, video_fps, queue_zone: Optional[sv.PolygonZone], staff_zone: Optional[sv.PolygonZone], session_id: str):
         print("Loading Queue Processor Models...")
         self.model = YOLO(PERSON_MODEL_PATH)
         self.tracker = sv.ByteTrack(frame_rate=video_fps)
-        self.fps_timer = FPSBasedTimer(fps=video_fps)
+        
+        # --- TIMING SYNC ---
+        self.video_fps = video_fps
+        self.video_cursor = 0.0 
+        
         self.queue_zone = queue_zone
         self.staff_zone = staff_zone
         self.session_id = session_id 
@@ -57,6 +39,8 @@ class QueueProcessor:
         self.session_cooldown_start = None 
 
     async def process_frame(self, annotated_frame, manager):
+        self.video_cursor += (FRAME_SKIP / self.video_fps)
+
         kpis = {"queue_count": 0}
         annotated_frame = await self.money_processor.process_frame(annotated_frame, manager)
 
@@ -70,17 +54,13 @@ class QueueProcessor:
 
         if not self.queue_zone: return annotated_frame, kpis
 
-        # Detect & Track
         results = self.model.predict(annotated_frame, classes=[0], verbose=False)[0]
         detections = sv.Detections.from_ultralytics(results)
         detections = detections[detections.confidence > 0.5]
         tracked = self.tracker.update_with_detections(detections)
 
-        # --- 1. NEW LOGIC: CALCULATE OVERLAP (IoU) ---
         queue_people_ids = []
         staff_present = False
-        
-        # Prepare Polygons
         queue_poly = Polygon(self.queue_zone.polygon)
         staff_poly = Polygon(self.staff_zone.polygon) if self.staff_zone else None
 
@@ -91,80 +71,68 @@ class QueueProcessor:
             
             if person_area <= 0: continue
 
-            # Check Queue Overlap (> 20%)
-            q_inter = queue_poly.intersection(person_box).area
-            if (q_inter / person_area) > 0.20:
+            if (queue_poly.intersection(person_box).area / person_area) > 0.20:
                 queue_people_ids.append(tid)
 
-            # Check Staff Overlap (> 20%)
-            if staff_poly:
-                s_inter = staff_poly.intersection(person_box).area
-                if (s_inter / person_area) > 0.20:
-                    staff_present = True
+            if staff_poly and (staff_poly.intersection(person_box).area / person_area) > 0.20:
+                staff_present = True
 
         kpis["queue_count"] = len(queue_people_ids)
 
-        # --- 2. QUEUE LOGIC ---
-        # Use our own list of IDs, not the zone.trigger mask
-        times = self.fps_timer.tick(queue_people_ids)
-        
+        # --- QUEUE TIMING ---
         for i, tid in enumerate(queue_people_ids):
-            # Database: Enter Queue
             if tid not in self.active_waiters_db_ids:
                 unique_cid = f"{self.session_id}_{tid}"
                 row_id = db_handler.start_queue_wait_event(unique_cid)
-                self.active_waiters_db_ids[tid] = {"row_id": row_id, "start_ts": datetime.now()}
+                self.active_waiters_db_ids[tid] = { "row_id": row_id, "enter_time": self.video_cursor }
 
-            # Alert: > 30s Wait
-            start_ts = self.active_waiters_db_ids[tid]["start_ts"]
-            wait_duration = (datetime.now() - start_ts).total_seconds()
+            enter_time = self.active_waiters_db_ids[tid]["enter_time"]
+            wait_duration = self.video_cursor - enter_time
             
-            if wait_duration > 30 and not self.service_session['active'] and tid not in self.alerted_tracker_ids:
-                alert_payload = f"Customer (ID: {tid}) has waited > 30s!"
+            if wait_duration > 10 and not self.service_session['active'] and tid not in self.alerted_tracker_ids:
+                alert_payload = f"Customer (ID: {tid}) has waited > 10s!"
                 await manager.broadcast(json.dumps({"event": "NEW_ALERT", "payload": alert_payload, "type": "QUEUE_WAIT"}))
                 db_handler.log_queue_long_wait_alert(self.active_waiters_db_ids[tid]["row_id"], tid, wait_duration)
                 self.alerted_tracker_ids.add(tid)
             
-            # Draw Timer
-            # Find the box again for this ID
-            idx_in_tracked = list(tracked.tracker_id).index(tid)
-            box = tracked.xyxy[idx_in_tracked]
-            cv2.putText(annotated_frame, f"{int(wait_duration)}s", (int(box[0]), int(box[1]) - 10), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255) if wait_duration > 30 else (255, 255, 255), 2)
+            color = (0, 0, 255) if (wait_duration > 10 and not self.service_session['active']) else (255, 255, 255)
+            if self.service_session['active']: color = (0, 255, 0) 
 
-        # --- 3. SESSION LOGIC ---
+            try:
+                idx = list(tracked.tracker_id).index(tid)
+                box = tracked.xyxy[idx]
+                cv2.putText(annotated_frame, f"{int(wait_duration)}s", (int(box[0]), int(box[1]) - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
+            except ValueError: pass
+
+        # --- CLEANUP ---
+        ids_to_remove = []
+        for tid, data in self.active_waiters_db_ids.items():
+            if tid not in queue_people_ids:
+                db_handler.end_queue_wait_event(data["row_id"])
+                ids_to_remove.append(tid)
+        for tid in ids_to_remove: del self.active_waiters_db_ids[tid]
+
+        # --- SESSION ---
         if staff_present and not self.service_session['active']:
             self.service_session['active'] = True
             self.service_session['start_time'] = datetime.now()
             self.service_session['customers_served_set'] = set()
             self.session_cooldown_start = None
-            
             await manager.broadcast(json.dumps({"event": "CLEAR_QUEUE_ALERTS"}))
             self.alerted_tracker_ids.clear()
-            
-            # Close Queue Logs
-            for tid, data in self.active_waiters_db_ids.items():
-                db_handler.end_queue_wait_event(data["row_id"])
-            self.active_waiters_db_ids.clear() 
 
         if self.service_session['active']:
-            for tid in queue_people_ids: 
-                self.service_session['customers_served_set'].add(tid)
-                
+            for tid in queue_people_ids: self.service_session['customers_served_set'].add(tid)
             if kpis["queue_count"] == 0:
                 if self.session_cooldown_start is None: self.session_cooldown_start = datetime.now()
                 elif (datetime.now() - self.session_cooldown_start).total_seconds() > 1:
                     if len(self.service_session['customers_served_set']) > 0:
-                        db_handler.log_service_time(
-                            self.service_session['start_time'].strftime("%Y-%m-%d %H:%M:%S"),
-                            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                            len(self.service_session['customers_served_set'])
-                        )
+                        db_handler.log_service_time(self.service_session['start_time'].strftime("%Y-%m-%d %H:%M:%S"), datetime.now().strftime("%Y-%m-%d %H:%M:%S"), len(self.service_session['customers_served_set']))
                     self.service_session = {'active': False, 'start_time': None, 'customers_served_set': set()}
                     self.session_cooldown_start = None
             else: self.session_cooldown_start = None
 
-        # 4. DRAW PERSONS (Demographics)
+        # Draw Persons
         for box, tid in zip(tracked.xyxy, tracked.tracker_id):
             x1, y1, x2, y2 = map(int, box)
             demo = self.demographics.analyze(annotated_frame, box, tid)
@@ -173,9 +141,6 @@ class QueueProcessor:
             
             label = f"ID:{tid} {demo['gender']}/{demo['age_group']}"
             box_color = (255, 0, 255)
-            
-            # Highlight Staff visually if overlap detected
-            # We use the same overlap logic here for coloring
             person_box = shapely_box(x1, y1, x2, y2)
             if self.staff_zone:
                 s_inter = Polygon(self.staff_zone.polygon).intersection(person_box).area
