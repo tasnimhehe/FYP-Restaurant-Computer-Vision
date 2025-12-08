@@ -6,8 +6,6 @@ from datetime import datetime
 
 DB_PATH = 'restaurant_monitoring.db'
 
-# ... [Keep get_all_presets, get_rois_for_preset, save_preset, _insert_master_alert as they were] ...
-
 def get_all_presets():
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
@@ -55,9 +53,8 @@ def _insert_master_alert(cursor, category, ref_id, description, timestamp):
     cursor.execute(sql, (alert_id, category, ref_id, description, timestamp))
 
 
-# --- 1. UNATTENDED MONEY (UPDATED) ---
+# --- UNATTENDED MONEY ---
 def start_unattended_money_event(money_type_str, detected_items, snapshot_path):
-    """Inserts start record, logs alert, saves snapshot path."""
     conn = sqlite3.connect(DB_PATH); cursor = conn.cursor()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     row_id = None
@@ -78,7 +75,6 @@ def start_unattended_money_event(money_type_str, detected_items, snapshot_path):
     return row_id
 
 def end_unattended_money_event(row_id, snapshot_path):
-    """Updates the record with endTime and the removal snapshot."""
     if row_id is None: return
     conn = sqlite3.connect(DB_PATH); cursor = conn.cursor()
     try:
@@ -89,7 +85,6 @@ def end_unattended_money_event(row_id, snapshot_path):
     except sqlite3.Error as e: print(f"DB Error money end: {e}")
     finally: conn.close()
 
-# ... [Keep remainder of the file (table status, hand raise, queue, general stats) exactly as it was] ...
 def start_table_status_event(table_name, status):
     conn = sqlite3.connect(DB_PATH); cursor = conn.cursor()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -234,7 +229,7 @@ def get_recent_alerts(limit=50):
     cursor = conn.cursor()
     alerts = []
     try:
-        # Join AlertLog with UnattendedMoneyLog to get snapshotPath AND endSnapshotPath
+        # UPDATED SQL: Added M.startTime and M.endTime selection
         sql = """
             SELECT 
                 A.alertID, 
@@ -242,7 +237,9 @@ def get_recent_alerts(limit=50):
                 A.description, 
                 A.timestamp,
                 M.snapshotPath,
-                M.endSnapshotPath 
+                M.endSnapshotPath,
+                M.startTime as moneyStartTime,
+                M.endTime as moneyEndTime
             FROM AlertLog AS A
             LEFT JOIN UnattendedMoneyLog AS M 
             ON A.referenceID = M.moneyLogID AND A.alertCategory = 'MONEY'
