@@ -190,16 +190,35 @@ def get_recent_alerts(limit=50):
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     alerts = []
+    
+    # Get today's date string
+    today_str = datetime.now().strftime("%Y-%m-%d")
+
     try:
+        # UPDATED SQL: Added WHERE clause to filter for Today only
         sql = """
-            SELECT A.alertID, A.alertCategory, A.description, A.timestamp, M.snapshotPath, M.endSnapshotPath, M.startTime as moneyStartTime, M.endTime as moneyEndTime
+            SELECT 
+                A.alertID, 
+                A.alertCategory, 
+                A.description, 
+                A.timestamp,
+                M.snapshotPath,
+                M.endSnapshotPath,
+                M.startTime as moneyStartTime,
+                M.endTime as moneyEndTime
             FROM AlertLog AS A
-            LEFT JOIN UnattendedMoneyLog AS M ON A.referenceID = M.moneyLogID AND A.alertCategory = 'MONEY'
-            ORDER BY A.timestamp DESC LIMIT ?
+            LEFT JOIN UnattendedMoneyLog AS M 
+            ON A.referenceID = M.moneyLogID AND A.alertCategory = 'MONEY'
+            WHERE date(A.timestamp) = ?
+            ORDER BY A.timestamp DESC 
+            LIMIT ?
         """
-        cursor.execute(sql, (limit,))
-        for row in cursor.fetchall(): alerts.append(dict(row))
-    finally: conn.close()
+        cursor.execute(sql, (today_str, limit))
+        rows = cursor.fetchall()
+        for row in rows: 
+            alerts.append(dict(row))
+    finally: 
+        conn.close()
     return alerts
 
 def get_dashboard_stats(time_range="weekly"):
