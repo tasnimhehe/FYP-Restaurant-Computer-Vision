@@ -16,8 +16,10 @@ from src.database import handler as db_handler
 MONEY_COLOR = sv.Color(0, 255, 255) # Cyan
 MODEL_PATH = 'src/perception/banknotes-new.pt' 
 
+# --- CONFIGURATION ---
+MAX_BOX_RATIO = 0.035
+
 # --- SCREENSHOT DIRECTORY SETUP ---
-# Path: .../FYP-Restaurant-Computer-Vision/screenshots/money
 SCREENSHOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'screenshots', 'money'))
 
 if not os.path.exists(SCREENSHOT_DIR):
@@ -30,30 +32,11 @@ if not os.path.exists(SCREENSHOT_DIR):
 # --- NEW LABEL MAP (GENERIC CURRENCY NAMES) ---
 LABEL_MAP = {
     # Malaysian Ringgit
-    'RM1': 'MYR',
-    'RM10': 'MYR',
-    'RM100': 'MYR',
-    'RM20': 'MYR',
-    'RM5': 'MYR',
-    'RM50': 'MYR',
-
+    'RM1': 'MYR', 'RM10': 'MYR', 'RM100': 'MYR', 'RM20': 'MYR', 'RM5': 'MYR', 'RM50': 'MYR',
     # US Dollars
-    '100Dollar': '$',
-    '10Dollar': '$',
-    '1Dollar': '$',
-    '20Dollar': '$',
-    '2Dollar': '$',
-    '50Dollar': '$',
-    '5Dollar': '$',
-
+    '100Dollar': '$', '10Dollar': '$', '1Dollar': '$', '20Dollar': '$', '2Dollar': '$', '50Dollar': '$', '5Dollar': '$',
     # Philippine Peso
-    'P100': 'PHP',
-    'P1000': 'PHP',
-    'P20': 'PHP',
-    'P200': 'PHP',
-    'P50': 'PHP',
-    'P500': 'PHP',
-    
+    'P100': 'PHP', 'P1000': 'PHP', 'P20': 'PHP', 'P200': 'PHP', 'P50': 'PHP', 'P500': 'PHP',
     # Generic
     'bank_notes': 'MYR'
 }
@@ -87,25 +70,18 @@ class MoneyProcessor:
 
         for label in label_list:
             l_str = str(label)
-            # Check based on the new generic labels in LABEL_MAP
-            if "MYR" in l_str:
-                has_myr = True
-            elif "$" in l_str or "Dollar" in l_str:
-                has_dollar = True
-            elif "PHP" in l_str:
-                has_php = True
+            if "MYR" in l_str: has_myr = True
+            elif "$" in l_str or "Dollar" in l_str: has_dollar = True
+            elif "PHP" in l_str: has_php = True
         
         currencies = []
         if has_myr: currencies.append("MYR")
         if has_php: currencies.append("PHP")
         if has_dollar: currencies.append("DOLLAR")
         
-        if len(currencies) == 1:
-            return currencies[0]
-        elif len(currencies) > 1:
-            return "MIXED"
-        else:
-            return "MONEY"
+        if len(currencies) == 1: return currencies[0]
+        elif len(currencies) > 1: return "MIXED"
+        else: return "MONEY"
 
     def save_snapshot(self, frame, prefix):
         """Saves frame to disk and returns filename."""
@@ -129,6 +105,25 @@ class MoneyProcessor:
             # Lower confidence slightly to catch money from far away CCTV
             results = self.model.predict(frame, verbose=False, conf=0.4)[0]
             detections = sv.Detections.from_ultralytics(results)
+
+            # --- START SIZE FILTERING LOGIC ---
+            # 1. Calculate Frame Area
+            h, w, _ = frame.shape
+            frame_area = w * h
+            
+            # 2. Calculate Box Areas
+            # xyxy format: [x1, y1, x2, y2] -> Width: (x2 - x1), Height: (y2 - y1)
+            widths = detections.xyxy[:, 2] - detections.xyxy[:, 0]
+            heights = detections.xyxy[:, 3] - detections.xyxy[:, 1]
+            box_areas = widths * heights
+            
+            # 3. Create Filter Mask (True = Keep, False = Discard)
+            # Keep if box_area / frame_area < 0.05
+            size_mask = (box_areas / frame_area) < MAX_BOX_RATIO
+            
+            # 4. Apply Mask
+            detections = detections[size_mask]
+            # --- END SIZE FILTERING LOGIC ---
 
             current_frame_labels = []
             
