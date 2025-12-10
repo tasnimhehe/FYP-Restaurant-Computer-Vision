@@ -15,10 +15,10 @@ from src.database import handler as db_handler
 
 MONEY_COLOR = sv.Color(0, 255, 255) # Cyan
 # MODEL_PATH = 'src/perception/banknotes-new.pt' 
-MODEL_PATH = 'src/perception/BESTMONEY.pt' 
+MODEL_PATH = 'src/perception/money_final.pt' 
 
 # --- CONFIGURATION ---
-MAX_BOX_RATIO = 0.5
+MAX_BOX_RATIO = 0.4
 
 # --- SCREENSHOT DIRECTORY SETUP ---
 SCREENSHOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'screenshots', 'money'))
