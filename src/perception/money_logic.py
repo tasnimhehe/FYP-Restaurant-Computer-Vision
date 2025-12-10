@@ -14,10 +14,11 @@ sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..'))
 from src.database import handler as db_handler
 
 MONEY_COLOR = sv.Color(0, 255, 255) # Cyan
-MODEL_PATH = 'src/perception/banknotes-new.pt' 
+# MODEL_PATH = 'src/perception/banknotes-new.pt' 
+MODEL_PATH = 'src/perception/BESTMONEY.pt' 
 
 # --- CONFIGURATION ---
-MAX_BOX_RATIO = 0.035
+MAX_BOX_RATIO = 0.5
 
 # --- SCREENSHOT DIRECTORY SETUP ---
 SCREENSHOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'screenshots', 'money'))
