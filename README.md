@@ -10,6 +10,7 @@ bash terminal 1:
 make sure (venv) in there
 
 **python src/database/setup_database.py**
+
 **python src/database/seeder.py**
 
 make sure database popped out, restaurant_monitoring.db
