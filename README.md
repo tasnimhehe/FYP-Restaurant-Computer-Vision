@@ -1,25 +1,89 @@
-# FYP-Restaurant-Computer-Vision
-A Final Year Project of computer vision system for real-time customer service time tracking and behavior monitoring in restaurants. Built with Python, YOLOv8, DeepSORT, FastAPI, and React.
+# FYP Restaurant Computer Vision
 
-1. to run, open two bash terminal
+A Final Year Project delivering a real-time computer vision system for customer service time tracking and behavior monitoring in restaurants. The system detects and tracks customers/staff on live camera feeds, measures wait/service durations, and surfaces the data through a web dashboard.
 
-bash terminal 1:
+<!-- Badges (edit or remove as needed) -->
+![Python](https://img.shields.io/badge/Python-3.10+-blue)
+![YOLOv8](https://img.shields.io/badge/YOLOv8-Ultralytics-purple)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-teal)
+![React](https://img.shields.io/badge/React-Frontend-61DAFB)
 
-**source venv/Scripts/activate**
+---
 
-make sure (venv) in there
+## DEMO 
 
-**python src/database/setup_database.py**
+https://github.com/user-attachments/assets/9ea2bb4e-9e0b-4196-93b2-9c69ee9783c4
 
-**python src/database/seeder.py**
+https://github.com/user-attachments/assets/0ea99a37-4035-451b-b29d-a00c52add5d8
 
-make sure database popped out, restaurant_monitoring.db
-
-**uvicorn main:app --reload**
+A short walkthrough of the pipeline: camera feed → detection (YOLOv8) → tracking (DeepSORT) → duration logging → live dashboard.
 
 
-bash terminal 2:
+---
 
-**cd frontend**
 
-**npm start**
+## Installation & Setup
+
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/<your-username>/FYP-Restaurant-Computer-Vision.git
+   cd FYP-Restaurant-Computer-Vision
+   ```
+
+2. **Set up the Python virtual environment**
+   ```bash
+   python -m venv venv
+   source venv/Scripts/activate   # Windows (Git Bash)
+   # source venv/bin/activate     # macOS/Linux
+   pip install -r requirements.txt
+   ```
+
+3. **Install frontend dependencies**
+   ```bash
+   cd frontend
+   npm install
+   cd ..
+   ```
+
+---
+
+## Running the Project
+
+You'll need **two terminals** running at the same time.
+
+### Terminal 1 — Backend
+
+```bash
+source venv/Scripts/activate
+```
+Confirm `(venv)` appears in your prompt.
+
+```bash
+python src/database/setup_database.py
+python src/database/seeder.py
+```
+This creates and seeds `restaurant_monitoring.db`. Confirm the file appears in your project directory.
+
+```bash
+uvicorn main:app --reload
+```
+The API will be available at `http://localhost:8000` (docs at `http://localhost:8000/docs`).
+
+### Terminal 2 — Frontend
+
+```bash
+cd frontend
+npm start
+```
+The dashboard will open at `http://localhost:3000`.
+
+---
+
+
+## Authors
+
+
+| Name | Programme | University |
+|---|---|---|
+| Alia Tasnim binti Baco | Bachelor in Data Science (Honours) | Tunku Abdul Rahman University of Management and Technology (TARUMT)|
+| Cason Soh Kai Sheng | Bachelor in Data Science (Honours) | Tunku Abdul Rahman University of Management and Technology (TARUMT)|
