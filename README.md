@@ -10,7 +10,11 @@ A Final Year Project delivering a real-time computer vision system for customer 
 
 ---
 
-📽️ *[Insert demo video link/embed here]*
+## DEMO 
+
+https://github.com/user-attachments/assets/9ea2bb4e-9e0b-4196-93b2-9c69ee9783c4
+
+https://github.com/user-attachments/assets/0ea99a37-4035-451b-b29d-a00c52add5d8
 
 A short walkthrough of the pipeline: camera feed → detection (YOLOv8) → tracking (DeepSORT) → duration logging → live dashboard.
 
@@ -76,18 +80,7 @@ The dashboard will open at `http://localhost:3000`.
 ---
 
 
-## Screenshots
-
-<!-- Drag-and-drop images into a GitHub issue or place them in a /docs folder, then reference them like this: -->
-
-| Detection & Tracking | Dashboard |
-|---|---|
-| ![detection](docs/screenshot-detection.png) | ![dashboard](docs/screenshot-dashboard.png) |
-
----
-
-
-## Author
+## Authors
 
 
 | Name | Programme | University |
